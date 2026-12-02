@@ -131,7 +131,7 @@ impl EnglishG2P {
     /// Text → phrases of segments.
     pub fn to_phrases(&self, text: &str) -> Vec<Phrase> {
         let mut phrases: Vec<Phrase> = Vec::new();
-        let normalized = expand_numbers(&text.replace('’', "'"));
+        let normalized = expand_numbers(&text.replace(['‘', '’'], "'"));
         // split on phrase punctuation, keeping the delimiter
         let parts = split_keeping(&normalized, is_phrase_punct);
         let mut words: Vec<String> = Vec::new();
@@ -178,7 +178,7 @@ impl EnglishG2P {
 
     /// One word → segments with lexical stress. `reduce`: weak forms of function words (speech).
     pub fn word(&self, w: &str, reduce: bool) -> Vec<Segment> {
-        let lower = w.to_lowercase();
+        let lower = if w.contains(['‘', '’']) { w.replace(['‘', '’'], "'").to_lowercase() } else { w.to_lowercase() };
         let clean = lower.trim_matches('\'');
         let entry = homograph(clean).or_else(|| self.dict.as_ref().and_then(|d| d.get(clean)).map(String::as_str));
         if let Some(entry) = entry.filter(|e| !e.is_empty()) {
@@ -199,9 +199,11 @@ impl EnglishG2P {
             return segs;
         }
         // hyphenated compounds (before possessive recovery so exact dictionary parts like
-        // `grandmother's` win over whole-compound stem stripping)
+        // `grandmother's` win over whole-compound stem stripping). Keep any leading `'` so a
+        // quoted first part (`'womens'-sub`) stays quoted, and drop the outer closing `'` only
+        // when the whole compound is outer-quoted (`'sub-womens'`).
         if clean.contains('-') {
-            let split_src = if !lower.starts_with('\'') && lower.ends_with("s'") { lower.as_str() } else { clean };
+            let split_src = if lower.starts_with('\'') && lower.ends_with('\'') { lower.trim_end_matches('\'') } else { lower.as_str() };
             let mut segments = Vec::new();
             for part in split_src.split('-') {
                 let mut component = self.word(part, reduce);

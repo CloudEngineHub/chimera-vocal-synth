@@ -135,3 +135,68 @@ fn possessive_dictionary_stems_do_not_fall_back_to_rules() {
     // Without a loaded dictionary, rule fallback stays unchanged
     assert_eq!(ipa(&EnglishG2P::new().word("silicon's", false)), "saɪlaɪkɑns");
 }
+
+#[test]
+fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
+    use chimera::phonetics::syllables::lyrics_to_syllables;
+
+    let g = g2p();
+    let sing_ipa = |text: &str| -> String {
+        lyrics_to_syllables(text, g)
+            .into_iter()
+            .flat_map(|s| s.onset.into_iter().chain([s.nucleus]).chain(s.coda))
+            .map(|s| s.ipa)
+            .collect()
+    };
+    let speak_ipa = |text: &str| -> String {
+        g.to_phrases(text)
+            .into_iter()
+            .flat_map(|p| p.segments)
+            .map(|s| if s.ipa == "ɫ" { "l".to_string() } else { s.ipa })
+            .collect()
+    };
+
+    // One-word API (`g2pWord` → `EnglishG2P::word`), Speak (`to_phrases`), and Sing all normalise
+    // both curly single quotes (`‘` and `’`) identically.
+    for (curly, ascii) in [
+        ("silicon’s", "silicon's"),
+        ("memory’s", "memory's"),
+        ("womens’", "womens'"),
+        ("don’t", "don't"),
+        ("great-grandmother’s", "great-grandmother's"),
+        ("‘silicon’s’", "'silicon's'"),
+        ("‘womens’", "'womens'"),
+        ("‘sub-womens’", "'sub-womens'"),
+    ] {
+        let want = ipa(&g.word(ascii, false));
+        assert_eq!(ipa(&g.word(curly, false)), want, "word({curly})");
+        assert_eq!(ipa(&g.word(curly, true)), ipa(&g.word(ascii, true)), "word({curly}, reduce)");
+        assert_eq!(speak_ipa(curly), want, "Speak({curly})");
+        assert_eq!(sing_ipa(curly), want, "Sing({curly})");
+    }
+
+    // Quoted hyphenated compounds keep outer-quote and per-part quote context across hyphen splits,
+    // so `'sub-womens'` and `'womens'-sub` agree across `word`, Speak, and Sing.
+    for text in [
+        "'sub-womens'",
+        "‘sub-womens’",
+        "sub-womens'",
+        "'womens'-sub",
+        "'womens'-'sub'",
+        "'womens'-",
+        "'great-grandmother's'",
+        "'born-silicon's'",
+        "'bargees'",
+    ] {
+        let want = ipa(&g.word(text, false));
+        assert_eq!(speak_ipa(text), want, "Speak vs word({text})");
+        assert_eq!(sing_ipa(text), want, "Sing vs word({text})");
+    }
+    // Sanity check: quoted `'sub-womens'` stays distinct from unquoted plural-possessive `sub-womens'`,
+    // and displayed syllable text keeps the visible quotes.
+    assert_ne!(sing_ipa("'sub-womens'"), sing_ipa("sub-womens'"));
+    assert_eq!(sing_ipa("sub-womens'"), "sʌbwɪmənz");
+    assert_eq!(sing_ipa("'womens'-sub"), "woʊmɛnssʌb");
+    let shown: Vec<String> = lyrics_to_syllables("'sub-womens'", g).into_iter().map(|s| s.text).collect();
+    assert_eq!(shown, ["'sub", "womens'", "~"]);
+}
