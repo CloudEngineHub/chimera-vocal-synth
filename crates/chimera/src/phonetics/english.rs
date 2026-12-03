@@ -199,14 +199,15 @@ impl EnglishG2P {
             return segs;
         }
         // hyphenated compounds (before possessive recovery so exact dictionary parts like
-        // `grandmother's` win over whole-compound stem stripping). Keep any leading `'` so a
-        // quoted first part (`'womens'-sub`) stays quoted, and drop the outer closing `'` only
-        // when the whole compound is outer-quoted (`'sub-womens'`).
+        // `grandmother's` win over whole-compound stem stripping). Track open quotes across parts
+        // via `strip_closing_quote` so both quoted first parts (`'womens'-sub`) and mid/final
+        // closing quotes (`'sub-womens'`, `'sub-womens'-sub`) stay quoted without swallowing a
+        // later plural possessive (`'sub'-womens'`).
         if clean.contains('-') {
-            let split_src = if lower.starts_with('\'') && lower.ends_with('\'') { lower.trim_end_matches('\'') } else { lower.as_str() };
             let mut segments = Vec::new();
-            for part in split_src.split('-') {
-                let mut component = self.word(part, reduce);
+            let mut open_quote = false;
+            for part in lower.split('-') {
+                let mut component = self.word(strip_closing_quote(part, &mut open_quote), reduce);
                 if reduce && !segments.is_empty() && let Some(first) = component.first_mut() {
                     first.component_start = true;
                 }
@@ -244,6 +245,34 @@ impl EnglishG2P {
 
 fn is_sibilant(ipa: &str) -> bool {
     matches!(ipa, "s" | "z" | "ʃ" | "ʒ" | "tʃ" | "dʒ")
+}
+
+/// Tracks quote state across hyphen-separated parts of a token and returns the lookup slice for
+/// `part`. When an earlier part opened a quote that `part` closes (`'sub-womens'`,
+/// `'don't-womens'`, `'sub-womens'-sub`), the closing `'` is stripped so `part` isn't misread as a
+/// plural possessive (`womens'`), while a quoted part's own quotes (`'womens'-sub`,
+/// `'sub'-womens'`) stay intact. Shared by `EnglishG2P::word` and `syllables::English::word`.
+pub(crate) fn strip_closing_quote<'a>(part: &'a str, open: &mut bool) -> &'a str {
+    if part.is_empty() {
+        return part;
+    }
+    if part.bytes().all(|b| b == b'\'') {
+        if part.len() % 2 == 1 {
+            *open = !*open;
+        }
+        return part;
+    }
+    let started_open = *open;
+    if part.starts_with('\'') {
+        *open = true;
+    }
+    if part.ends_with('\'') {
+        *open = false;
+        if started_open && !part.starts_with('\'') {
+            return part.trim_end_matches('\'');
+        }
+    }
+    part
 }
 
 fn push_seg(segs: &mut Vec<Segment>, ipa: &str) {

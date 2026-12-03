@@ -157,7 +157,7 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
     };
 
     // One-word API (`g2pWord` → `EnglishG2P::word`), Speak (`to_phrases`), and Sing all normalise
-    // both curly single quotes (`‘` and `’`) identically.
+    // curly apostrophes (`’`) identically.
     for (curly, ascii) in [
         ("silicon’s", "silicon's"),
         ("memory’s", "memory's"),
@@ -165,8 +165,6 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
         ("don’t", "don't"),
         ("great-grandmother’s", "great-grandmother's"),
         ("‘silicon’s’", "'silicon's'"),
-        ("‘womens’", "'womens'"),
-        ("‘sub-womens’", "'sub-womens'"),
     ] {
         let want = ipa(&g.word(ascii, false));
         assert_eq!(ipa(&g.word(curly, false)), want, "word({curly})");
@@ -175,14 +173,33 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
         assert_eq!(sing_ipa(curly), want, "Sing({curly})");
     }
 
-    // Quoted hyphenated compounds keep outer-quote and per-part quote context across hyphen splits,
-    // so `'sub-womens'` and `'womens'-sub` agree across `word`, Speak, and Sing.
+    // Left curly quotes (`‘`) are normalised inside English's own word/Speak path without
+    // interfering with non-English front ends in `read_lyrics`.
+    for (curly, ascii) in [("‘womens’", "'womens'"), ("‘sub-womens’", "'sub-womens'")] {
+        let want = ipa(&g.word(ascii, false));
+        assert_eq!(ipa(&g.word(curly, false)), want, "word({curly})");
+        assert_eq!(speak_ipa(curly), want, "Speak({curly})");
+    }
+    assert_eq!(sing_ipa("‘nǐ’"), sing_ipa("nǐ"));
+    assert_eq!(sing_ipa("в ‘доме’"), sing_ipa("в доме"));
+
+    // Quoted hyphenated compounds share one quote-balance rule across `word`, Speak, and Sing:
+    // outer-quoted compounds (`'sub-womens'`, `'don't-womens'`) strip the closing quote, while
+    // a quoted first part (`'sub'-womens'`, `‘sub’-womens’`, `'womens'-womens'`) leaves the
+    // second part's plural-possessive apostrophe intact.
     for text in [
         "'sub-womens'",
-        "‘sub-womens’",
+        "'don't-womens'",
+        "'sub-womens'-sub",
+        "'sub-womens'-womens'",
+        "'sub-womens'-",
+        "''-womens'",
         "sub-womens'",
+        "'sub'-womens'",
+        "‘sub’-womens’",
         "'womens'-sub",
         "'womens'-'sub'",
+        "'womens'-womens'",
         "'womens'-",
         "'great-grandmother's'",
         "'born-silicon's'",
@@ -192,11 +209,16 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
         assert_eq!(speak_ipa(text), want, "Speak vs word({text})");
         assert_eq!(sing_ipa(text), want, "Sing vs word({text})");
     }
-    // Sanity check: quoted `'sub-womens'` stays distinct from unquoted plural-possessive `sub-womens'`,
-    // and displayed syllable text keeps the visible quotes.
+    // Sanity checks on quoted vs possessive outcomes and visible Sing chip spelling.
     assert_ne!(sing_ipa("'sub-womens'"), sing_ipa("sub-womens'"));
     assert_eq!(sing_ipa("sub-womens'"), "sʌbwɪmənz");
+    assert_eq!(sing_ipa("'sub'-womens'"), "sʌbwɪmənz");
+    assert_eq!(sing_ipa("‘sub’-womens’"), "sʌbwɪmənz");
+    assert_eq!(sing_ipa("'sub-womens'-sub"), "sʌbwoʊmɛnssʌb");
+    assert_eq!(sing_ipa("'sub-womens'-womens'"), "sʌbwoʊmɛnswɪmənz");
+    assert_eq!(sing_ipa("''-womens'"), "wɪmənz");
     assert_eq!(sing_ipa("'womens'-sub"), "woʊmɛnssʌb");
+    assert_eq!(sing_ipa("'womens'-womens'"), "woʊmɛnswɪmənz");
     let shown: Vec<String> = lyrics_to_syllables("'sub-womens'", g).into_iter().map(|s| s.text).collect();
     assert_eq!(shown, ["'sub", "womens'", "~"]);
 }

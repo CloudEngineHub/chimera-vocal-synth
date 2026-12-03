@@ -211,14 +211,12 @@ impl<W: WordSource> FrontEnd for English<'_, W> {
         self.starts(c) || c == '-'
     }
     fn word(&self, tok: &str) -> Vec<Syllable> {
-        // typed hyphens split syllables explicitly ("ti-ger"); otherwise the dictionary decides.
-        // If the whole token is quoted ("'sub-womens'"), strip the closing quote from the last
-        // part so splitting doesn't turn it into a plural possessive ("womens'").
-        let quoted = tok.starts_with('\'') && tok.ends_with('\'');
+        // typed hyphens split syllables explicitly ("ti-ger"); otherwise the dictionary decides
         let parts: Vec<&str> = tok.split('-').filter(|p| !p.is_empty()).collect();
         let mut syls: Vec<Syllable> = Vec::new();
-        for (idx, part) in parts.iter().enumerate() {
-            let lookup = if quoted && parts.len() > 1 && idx + 1 == parts.len() { part.trim_end_matches('\'') } else { part };
+        let mut open_quote = false;
+        for part in &parts {
+            let lookup = super::english::strip_closing_quote(part, &mut open_quote);
             let sy = syllabify_segments(&self.0.word(&lookup.to_lowercase(), false));
             let spell: Vec<String> = if parts.len() > 1 {
                 let mut v = vec![part.to_string()];
@@ -296,7 +294,7 @@ pub fn read_lyrics(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Syllable> {
     let mut out: Vec<Syllable> = Vec::new();
     // the word before this one and its front end, within a phrase
     let mut prev: Option<(usize, String)> = None;
-    for tok in lyric_tokens(&text.replace(['‘', '’'], "'"), front_ends) {
+    for tok in lyric_tokens(&text.replace('’', "'"), front_ends) {
         match tok {
             Token::Mark(c) if is_lyric_punct(c) => {
                 prev = None;
