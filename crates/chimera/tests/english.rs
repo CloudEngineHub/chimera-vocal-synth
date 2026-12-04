@@ -157,7 +157,7 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
     };
 
     // One-word API (`g2pWord` → `EnglishG2P::word`), Speak (`to_phrases`), and Sing all normalise
-    // curly apostrophes (`’`) identically.
+    // curly single quotes (`‘` and `’`) identically for English words and quoted compounds.
     for (curly, ascii) in [
         ("silicon’s", "silicon's"),
         ("memory’s", "memory's"),
@@ -165,6 +165,8 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
         ("don’t", "don't"),
         ("great-grandmother’s", "great-grandmother's"),
         ("‘silicon’s’", "'silicon's'"),
+        ("‘womens’", "'womens'"),
+        ("‘sub-womens’", "'sub-womens'"),
     ] {
         let want = ipa(&g.word(ascii, false));
         assert_eq!(ipa(&g.word(curly, false)), want, "word({curly})");
@@ -173,30 +175,49 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
         assert_eq!(sing_ipa(curly), want, "Sing({curly})");
     }
 
-    // Left curly quotes (`‘`) are normalised inside English's own word/Speak path without
-    // interfering with non-English front ends in `read_lyrics`.
-    for (curly, ascii) in [("‘womens’", "'womens'"), ("‘sub-womens’", "'sub-womens'")] {
-        let want = ipa(&g.word(ascii, false));
-        assert_eq!(ipa(&g.word(curly, false)), want, "word({curly})");
-        assert_eq!(speak_ipa(curly), want, "Speak({curly})");
+    // Non-English front ends and accented Latin words in `read_lyrics` still route identically to
+    // `main` around `‘…’` (no English theft from Pinyin, no Russian `в` drop, no Mandarin leak on
+    // accented Latin suffixes like `‘crème’`).
+    for (quoted, plain) in [
+        ("‘nǐ’", "nǐ"),
+        ("‘‘nǐ’", "nǐ"),
+        ("‘-nǐ’", "nǐ"),
+        ("‘ni3’", "ni3"),
+        ("‘nǐ-hǎo’", "nǐ-hǎo"),
+        ("в ‘доме’", "в доме"),
+        ("в ‘’ доме", "в доме"),
+        ("‘crème’", "crème"),
+        ("‘scène’", "scène"),
+        ("‘schéma’", "schéma"),
+        ("‘café’", "café"),
+        ("‘über’", "über"),
+        ("‘Zürich’", "Zürich"),
+    ] {
+        assert_eq!(sing_ipa(quoted), sing_ipa(plain), "Sing({quoted}) vs Sing({plain})");
     }
-    assert_eq!(sing_ipa("‘nǐ’"), sing_ipa("nǐ"));
-    assert_eq!(sing_ipa("в ‘доме’"), sing_ipa("в доме"));
 
-    // Quoted hyphenated compounds share one quote-balance rule across `word`, Speak, and Sing:
-    // outer-quoted compounds (`'sub-womens'`, `'don't-womens'`) strip the closing quote, while
-    // a quoted first part (`'sub'-womens'`, `‘sub’-womens’`, `'womens'-womens'`) leaves the
-    // second part's plural-possessive apostrophe intact.
+    // Quoted hyphenated compounds share one outer-quote rule (`has_outer_closing_quote`) across
+    // `word`, Speak, and Sing: strip the final quote only when it closes an outer quote opened at
+    // the token's start, leaving elided leads (`'round-the-womens'-wear`), closed first parts
+    // (`'sub'-womens'`, `‘sub’-womens’`, `‘’-womens’`), and inner paired apostrophes
+    // (`'rock-'n'-roll-womens'`) matching `main`.
     for text in [
         "'sub-womens'",
+        "‘sub-womens’",
+        "‘sub-womens‘",
+        "'sub-womens‘",
         "'don't-womens'",
-        "'sub-womens'-sub",
-        "'sub-womens'-womens'",
-        "'sub-womens'-",
+        "'rock-'n'-roll-womens'",
+        "‘rock-‘n’-roll-womens’",
+        "'rock-'n'-roll'-womens'",
+        "'round-the-womens'-wear",
+        "’round-the-womens’-wear",
+        "‘’-womens’",
         "''-womens'",
         "sub-womens'",
         "'sub'-womens'",
         "‘sub’-womens’",
+        "'sub-cat'-womens'",
         "'womens'-sub",
         "'womens'-'sub'",
         "'womens'-womens'",
@@ -211,11 +232,15 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
     }
     // Sanity checks on quoted vs possessive outcomes and visible Sing chip spelling.
     assert_ne!(sing_ipa("'sub-womens'"), sing_ipa("sub-womens'"));
+    assert_eq!(sing_ipa("'sub-womens'"), "sʌbwoʊmɛns");
+    assert_eq!(sing_ipa("‘sub-womens’"), "sʌbwoʊmɛns");
+    assert_eq!(sing_ipa("'rock-'n'-roll-womens'"), "ɹɑkɛnɹoʊlwoʊmɛns");
+    assert_eq!(sing_ipa("'round-the-womens'-wear"), "ɹaʊndðəwɪmənzwɛɹ");
+    assert_eq!(sing_ipa("’round-the-womens’-wear"), "ɹaʊndðəwɪmənzwɛɹ");
     assert_eq!(sing_ipa("sub-womens'"), "sʌbwɪmənz");
     assert_eq!(sing_ipa("'sub'-womens'"), "sʌbwɪmənz");
     assert_eq!(sing_ipa("‘sub’-womens’"), "sʌbwɪmənz");
-    assert_eq!(sing_ipa("'sub-womens'-sub"), "sʌbwoʊmɛnssʌb");
-    assert_eq!(sing_ipa("'sub-womens'-womens'"), "sʌbwoʊmɛnswɪmənz");
+    assert_eq!(sing_ipa("‘’-womens’"), "wɪmənz");
     assert_eq!(sing_ipa("''-womens'"), "wɪmənz");
     assert_eq!(sing_ipa("'womens'-sub"), "woʊmɛnssʌb");
     assert_eq!(sing_ipa("'womens'-womens'"), "woʊmɛnswɪmənz");
