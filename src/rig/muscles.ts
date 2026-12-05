@@ -498,7 +498,8 @@ export class Muscles {
           const fromEdge = Math.min(c, Wd - c);
           const roundV = Math.sqrt(Math.max(0, Math.sin(Math.PI * clamp(c / Wd, 0, 1))));
           const endTaper = smooth(0, 1.2, Math.min(a, L - a));
-          const hm = spec.height ?? 0.5;
+          // (a narrow muscle is lower: a strap, not a tube)
+          const hm = Math.min(spec.height ?? 0.5, 0.18 * Wd);
           const muscle = EDGE + (hm - EDGE) * roundV * (spec.tendon ? 1 : 0.4 + 0.6 * endTaper);
           const flat = (spec.kind === "bone" ? 0.12 : 0.06) + (spec.cord ?? 0) * roundV;
           const hgt = flat + (muscle - flat) * (1 - tend) * (1 - bone) + (spec.lift ?? 0);

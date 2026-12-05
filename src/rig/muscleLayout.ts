@@ -113,7 +113,7 @@ export function muscleLayout(C: Charts): Patch[] {
     });
     // the sternum and clavicle, bare between the muscles
     add({ name: "sternum", chart: ax, regions: trunk, kind: "bone", lines: [fl([60, 0], [60, 1.5]), fl([50, 0], [50, 1.3]), fl([41.5, 0], [41.5, 1.4])] });
-    add({ name: "clavicle", chart: ax, regions: trunkArm, kind: "bone", lift: 0.1, lines: [fl([60.6, 2], [59.6, 2.4]), fl([60.8, 8], [59.7, 8.3]), [[61.2, F(61.2, 13.5)], [60, F(60, 14)]], [[61.3, 72], [60.6, 74]]] });
+    add({ name: "clavicle", chart: ax, regions: trunkArm, kind: "bone", lines: [fl([60.6, 2], [59.6, 2.4]), fl([60.8, 8], [59.7, 8.3]), [[61.2, F(61.2, 13.5)], [60, F(60, 14)]], [[61.3, 72], [60.6, 74]]] });
     // rectus abdominis: two columns, three tendinous intersections, the linea alba between
     add({
       name: "rectus abdominis", chart: ax, regions: trunk, height: 0.65, dv: 0.5,
@@ -183,7 +183,7 @@ export function muscleLayout(C: Charts): Patch[] {
     });
     add({
       name: "teres major", chart: ax, regions: trunkArm, height: 0.55, lift: -0.08,
-      lines: [bl([41.5, 9.5], [39.5, 10.5]), [[44.5, 118], [42.5, 116]], [[48, 106], [46.5, 104]]],
+      lines: [bl([42, 8.5], [39, 10.5]), [[45, 120], [42, 117]], [[48.2, 106], [46, 103]]],
     });
     // gluteus medius and maximus
     add({
@@ -303,7 +303,7 @@ export function muscleLayout(C: Charts): Patch[] {
     });
     add({ name: "iliotibial band", chart: leg, regions: [legR], kind: "tendon", lift: 0.18, lines: [[[0.12, -62], [0.12, -115]], [[0.5, -82], [0.5, -108]], [[0.9, -84], [0.9, -100]], [[1.05, -62], [1.05, -78]]] });
     add({
-      name: "sartorius", chart: leg, regions: [legR, "trunk"], height: 0.5, lift: 0.08, dv: 0.45,
+      name: "sartorius", chart: leg, regions: [legR, "trunk"], height: 0.35, lift: 0.05, dv: 0.45,
       lines: [[[-0.08, -48], [-0.07, -36]], [[0.15, -20], [0.15, 0]], [[0.4, 38], [0.4, 56]], [[0.7, 88], [0.7, 104]], [[0.96, 118], [0.96, 132]], [[1.12, 98], [1.12, 112]]],
       tendon: ends(0.8, 3.5),
     });
@@ -373,15 +373,15 @@ export function muscleLayout(C: Charts): Patch[] {
     });
     add({ name: "Achilles tendon", chart: leg, regions: [legR], kind: "tendon", cord: 0.25, lift: 0.1, lines: [[[1.6, 160], [1.6, 200]], [[1.82, 170], [1.82, 190]], [[2.02, 168], [2.02, 192]]] });
     // the shin: the tibia's bare face, tibialis anterior and its tendon, the extensors, the peronei
-    add({ name: "tibia", chart: leg, regions: [legR], kind: "bone", lines: [[[1.12, 12], [1.12, 34]], [[1.5, 12], [1.5, 36]], [[1.88, 22], [1.88, 50]]] });
+    add({ name: "tibia", chart: leg, regions: [legR], kind: "bone", lines: [[[1.1, 8], [1.1, 42]], [[1.5, 10], [1.5, 50]], [[1.86, 20], [1.86, 62]]] });
     add({
       name: "tibialis anterior", chart: leg, regions: [legR], height: 0.75,
-      lines: [[[1.1, -42], [1.1, 4]], [[1.45, -40], [1.45, 4]], [[1.72, -10], [1.72, 6]], [[1.95, 2], [1.95, 14]], [[2.15, 35], [2.15, 50]], [[2.3, 58], [2.3, 70]]],
+      lines: [[[1.08, -50], [1.08, 10]], [[1.45, -48], [1.45, 10]], [[1.72, -14], [1.72, 8]], [[1.95, 2], [1.95, 14]], [[2.15, 35], [2.15, 50]], [[2.3, 58], [2.3, 70]]],
       tendon: ends(0, 13), cord: 0.15,
     });
     add({
       name: "extensor digitorum longus", chart: leg, regions: [legR], height: 0.55,
-      lines: [[[1.1, -78], [1.1, -45]], [[1.5, -78], [1.5, -44]], [[1.85, -40], [1.85, -22]], [[2.0, -28], [2.0, -12]]],
+      lines: [[[1.08, -92], [1.08, -46]], [[1.5, -92], [1.5, -44]], [[1.85, -46], [1.85, -18]], [[2.0, -28], [2.0, -12]]],
       tendon: ends(0, 5),
     });
     for (let t = 0; t < 4; t++) {
@@ -391,9 +391,11 @@ export function muscleLayout(C: Charts): Patch[] {
     add({ name: "extensor hallucis tendon", chart: leg, regions: [legR], kind: "tendon", cord: 0.15, lift: 0.05, dv: 0.25, lines: [[[1.95, -5], [1.95, 1]], [[2.5, 22], [2.5, 28]], [[3.15, 30], [3.15, 38]]] });
     add({
       name: "peroneus longus", chart: leg, regions: [legR], height: 0.6,
-      lines: [[[1.05, -110], [1.05, -82]], [[1.45, -125], [1.45, -82]], [[1.75, -135], [1.75, -105]], [[1.98, -150], [1.98, -135]], [[2.15, -130], [2.15, -112]]],
+      lines: [[[1.05, -128], [1.05, -88]], [[1.45, -140], [1.45, -88]], [[1.75, -135], [1.75, -105]], [[1.98, -150], [1.98, -135]], [[2.15, -130], [2.15, -112]]],
       tendon: ends(0, 10),
     });
+    add({ name: "extensor digitorum brevis", chart: leg, regions: [legR], height: 0.45, lines: [[[2.15, -85], [2.15, -55]], [[2.45, -70], [2.45, -20]], [[2.8, -45], [2.8, 0]]], tendon: ends(0, 1.5) });
+    add({ name: "abductor hallucis", chart: leg, regions: [legR], height: 0.5, lines: [[[2.05, 95], [2.05, 140]], [[2.5, 90], [2.5, 135]], [[2.95, 80], [2.95, 110]]], tendon: ends(0, 2) });
     add({ name: "extensor retinaculum (ankle)", chart: leg, regions: [legR], kind: "tendon", lift: 0.3, lines: [[[1.88, -110], [1.88, 50]], [[1.95, -110], [1.95, 50]]] });
     add({ name: "inferior extensor retinaculum", chart: leg, regions: [legR], kind: "tendon", lift: 0.3, lines: [[[2.1, -80], [2.1, 70]], [[2.2, -75], [2.2, 70]]] });
 
@@ -402,10 +404,10 @@ export function muscleLayout(C: Charts): Patch[] {
     // temporalis: a fan on the temple, converging under the zygomatic arch
     add({
       name: "temporalis", chart: flank, regions: H, height: 0.4,
-      lines: [[[10.6, 85.6], [8.6, 88.6], [4, 90.1], [0, 89.2], [-2.6, 86.6], [-3.1, 83.2]], [[9.3, 82.8], [6.6, 84.6], [3.6, 85.1], [1, 84], [0.4, 82.2]], [[7.6, 79.7], [5, 79.7]]],
+      lines: [[[11.4, 85.2], [9.2, 88.6], [4, 90.1], [0, 89.2], [-2.6, 86.6], [-3.1, 83.2]], [[9.3, 82.8], [6.6, 84.6], [3.6, 85.1], [1, 84], [0.4, 82.2]], [[7.6, 79.7], [5, 79.7]]],
       tendon: ends(0.4, 1.3),
     });
-    add({ name: "zygomatic arch", chart: flank, regions: H, kind: "bone", lift: 0.2, lines: [[[3.4, 80.9], [3.4, 80.1]], [[7, 81.1], [7, 80.3]], [[10.6, 81.7], [10.6, 80.7]]] });
+    add({ name: "zygomatic arch", chart: flank, regions: H, kind: "bone", lift: 0.04, lines: [[[3.4, 80.9], [3.4, 80.1]], [[7, 81.1], [7, 80.3]], [[10.6, 81.7], [10.6, 80.7]]] });
     add({
       name: "masseter", chart: flank, regions: H, height: 0.55,
       lines: [[[9.9, 80.2], [7, 80.1], [4.2, 80.0]], [[9.6, 75.6], [6.5, 75.6], [3.7, 75.6]], [[8.6, 71.3], [6, 71.4], [3.6, 71.8]]],
@@ -419,14 +421,14 @@ export function muscleLayout(C: Charts): Patch[] {
         return [[cz + r0[0] * Math.cos(a), cy + r0[1] * Math.sin(a)], [cz + r1[0] * Math.cos(a), cy + r1[1] * Math.sin(a)]];
       });
     const none = () => 0;
-    add({ name: "orbicularis oculi", chart: face, regions: H, height: 0.1, dv: 0.3, lines: ring(Math.abs(eye.z), eye.y, [1.5, 1.0], [3.1, 2.5], 0, 360, 24), tendon: none });
+    add({ name: "orbicularis oculi", chart: face, regions: H, height: 0.1, dv: 0.3, lines: ring(Math.abs(eye.z), eye.y, [1.15, 0.75], [3.1, 2.5], 0, 360, 24), tendon: none });
     add({ name: "orbicularis oris", chart: face, regions: H, height: 0.15, dv: 0.3, lines: ring(0, lips.y, [2.0, 0.6], [3.3, 2.1], -90, 90, 14), tendon: none });
-    const brow = [[0.3, 85.3], [2.5, 85.8], [4.6, 85.9], [6.0, 85.1]], top = [[0.3, 90.7], [2.8, 90.7], [5.1, 90.1]];
-    add({ name: "frontalis", chart: face, regions: H, height: 0.25, lines: [brow, [[0.3, 88.4], [3, 88.6], [5.7, 87.9]], top], tendon: past(() => 0.9) });
+    const brow = [[0.3, 85.3], [2.5, 85.8], [4.6, 85.9], [6.6, 85.0]], top = [[0.3, 90.7], [2.8, 90.7], [5.6, 90.0]];
+    add({ name: "frontalis", chart: face, regions: H, height: 0.25, lines: [brow, [[0.3, 88.4], [3, 88.6], [6.4, 87.8]], top], tendon: past(() => 0.9) });
     // the galea: a white sheet from the frontalis over the crown to the occipitalis
     const g0 = top.map(([z, y]) => C.crownOf(C.land(face, z, y, H)!, side));
-    add({ name: "galea aponeurotica", chart: crown, regions: H, kind: "tendon", lift: 0.02, lines: [g0.map(([a, b]) => [a + 1, b]), [[5, 0], [5, 28], [4, 55]], [[-30, 0], [-29, 30], [-25, 58]], [[-52, 0], [-52, 28], [-48, 56]]] });
-    add({ name: "occipitalis", chart: crown, regions: H, height: 0.25, lines: [[[-50, 3], [-50, 22], [-47, 44]], [[-70, 4], [-70, 22], [-66, 40]]], tendon: ends(1, 0) });
+    add({ name: "galea aponeurotica", chart: crown, regions: H, kind: "tendon", lift: 0.02, lines: [g0.map(([a, b]) => [a + 1, b]), [[5, 0], [5, 28], [4, 55]], [[-30, 0], [-29, 30], [-25, 58]], [[-62, 0], [-62, 28], [-58, 56]]] });
+    add({ name: "occipitalis", chart: crown, regions: H, height: 0.25, lines: [[[-60, 3], [-60, 26], [-56, 52]], [[-85, 4], [-85, 26], [-80, 50]], [[-102, 4], [-102, 22], [-98, 40]]], tendon: ends(1, 0) });
     add({ name: "levator labii superioris", chart: face, regions: H, height: 0.12, dv: 0.3, lines: [[[1.5, 82], [3.4, 82.1]], [[1.3, 79], [2.7, 79]], [[1.1, 76.6], [2.1, 76.5]]] });
     add({ name: "zygomaticus minor", chart: face, regions: H, height: 0.12, dv: 0.3, lines: [[[4.3, 81.8], [5.1, 81.6]], [[3.2, 79.2], [3.8, 79.1]], [[2.2, 77.0], [2.7, 76.9]]] });
     add({ name: "zygomaticus major", chart: face, regions: H, height: 0.18, dv: 0.3, lines: [[[5.6, 81.4], [6.4, 80.7]], [[4.3, 78.6], [5.0, 78.1]], [[2.9, 76.0], [3.3, 75.6]]] });
