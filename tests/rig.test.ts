@@ -41,13 +41,14 @@ type Mods = {
   BODIES: typeof import("../src/ui/body.ts").PRESETS;
   REST_ARTIC: typeof import("../src/ui/render/anatomy3d.ts").REST_ARTIC;
   nerves: typeof import("../src/rig/nerves.ts");
+  muscles: typeof import("../src/rig/muscles.ts");
 };
 let M: Mods;
 beforeAll(async () => {
   await initEngine();
   // the head reads the engine's tables as it loads: after the engine
-  const [rig, pose, head, analysis, body, a3d, motion, nerves] = await Promise.all([import("../src/rig/rig.ts"), import("../src/rig/pose.ts"), import("../src/rig/head.ts"), import("../src/ui/analysis.ts"), import("../src/ui/body.ts"), import("../src/ui/render/anatomy3d.ts"), import("../src/rig/motion.ts"), import("../src/rig/nerves.ts")]);
-  M = { Rig: rig.Rig, motion, pose, head, VoiceModel: analysis.VoiceModel, BODIES: body.PRESETS, REST_ARTIC: a3d.REST_ARTIC, nerves };
+  const [rig, pose, head, analysis, body, a3d, motion, nerves, muscles] = await Promise.all([import("../src/rig/rig.ts"), import("../src/rig/pose.ts"), import("../src/rig/head.ts"), import("../src/ui/analysis.ts"), import("../src/ui/body.ts"), import("../src/ui/render/anatomy3d.ts"), import("../src/rig/motion.ts"), import("../src/rig/nerves.ts"), import("../src/rig/muscles.ts")]);
+  M = { Rig: rig.Rig, motion, pose, head, VoiceModel: analysis.VoiceModel, BODIES: body.PRESETS, REST_ARTIC: a3d.REST_ARTIC, nerves, muscles };
 });
 
 function loadRig(): RigT {
@@ -671,5 +672,133 @@ describe("the nerve x-ray", () => {
     expect(moved.radius).toBeCloseTo(0.65 * alone.radius, 6);
     expect(alone.points.every((p) => [p.x, p.y, p.z].every(Number.isFinite))).toBe(true);
     expect((view.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount).toBeGreaterThan(10000);
+  });
+});
+
+describe("the muscle chart", () => {
+  const build = () => {
+    const rig = loadRig(), head = M.head.wearHead(rig, new M.VoiceModel(M.BODIES.male, 48000));
+    return { rig, head, muscles: new M.muscles.Muscles(rig, head) };
+  };
+  const pt = (P: ArrayLike<number>, i: number) => new THREE.Vector3(P[3 * i], P[3 * i + 1], P[3 * i + 2]);
+
+  test("its muscles follow every pose on the skin, stretched no more than the skin under them, none pulled off it", () => {
+    const { rig, head, muscles } = build(), camera = new THREE.PerspectiveCamera();
+    // The skin itself stretches a lot in places (3× at the front of the armpit with the arms up,
+    // 5× at the crotch in the splits): a muscle bound to it goes as it does. What's checked is what
+    // the muscles add, each grid edge against the same edge laid flat on the skin (no heights):
+    // bellies folding over in a crease, a point that left its skin.
+    const heights = muscles.height.slice();
+    const posed = (flat: boolean) => {
+      muscles.height.set(flat ? heights.map(() => 0) : heights);
+      muscles.pose();
+      return muscles.P.slice();
+    };
+    const edges: [number, number, string][] = [];
+    for (const p of muscles.patches) {
+      const W = p.nv + 1;
+      for (let i = 0; i <= p.nu; i++) {
+        for (let j = 0; j <= p.nv; j++) {
+          const a = p.at + i * W + j;
+          if (i < p.nu) edges.push([a, a + W, p.name]);
+          if (j < p.nv) edges.push([a, a + 1, p.name]);
+        }
+      }
+    }
+    expect(edges.length).toBeGreaterThan(50000);
+    const len = (P: Float32Array, a: number, b: number) => pt(P, a).distanceTo(pt(P, b));
+    const rest = posed(false), restFlat = posed(true);
+    const bad: string[] = [];
+    for (const [name, pose] of Object.entries(M.pose.PRESETS)) {
+      rig.pose(pose);
+      head.update(camera, M.REST_ARTIC, null, 0);
+      const flat = posed(true), now = posed(false);
+      const pulled = new Map<string, number>();
+      for (const [a, b, muscle] of edges) {
+        const k = len(now, a, b) / Math.max(len(rest, a, b), 0.05), skin = len(flat, a, b) / Math.max(len(restFlat, a, b), 0.05);
+        if (!(k <= 2.5 * Math.max(1, skin))) pulled.set(muscle, Math.max(pulled.get(muscle) ?? 0, k / Math.max(1, skin)));
+      }
+      for (const [muscle, k] of pulled) bad.push(`${name}: ${muscle} stretched ${k.toFixed(1)}× more than its skin`);
+      // every point within 2 cm of the skin triangle it's bound to, posed
+      let off = 0;
+      for (let p = 0; p < muscles.n; p++) {
+        const tri = new THREE.Triangle(...([0, 1, 2].map((k) => pt(muscles.skinned, muscles.tri[3 * p + k])) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]));
+        const q = pt(now, p), d = tri.closestPointToPoint(q, new THREE.Vector3()).distanceTo(q);
+        off = Number.isFinite(d) ? Math.max(off, d) : Infinity;
+      }
+      if (!(off < 2)) bad.push(`${name}: a point ${off.toFixed(1)} cm off its skin`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  test("its left and right sides mirror each other", () => {
+    const { muscles } = build();
+    const R = muscles.patches.filter((p) => p.side === 1);
+    expect(R.length).toBeGreaterThan(60);
+    // the body's skin mirrors itself; the head's grid doesn't quite (grown from the neck's rim and
+    // closed by a patch over the crown), and rays grazing the side of the nose land up to a few mm apart
+    const worst = { body: 0, head: 0 };
+    for (const r of R) {
+      const l = muscles.patches.find((p) => p.name === r.name.replace(/\.R$/, ".L"))!;
+      expect([l.nu, l.nv]).toEqual([r.nu, r.nv]);
+      const part = r.regions.includes("head") ? "head" : "body";
+      for (let i = 0; i < (r.nu + 1) * (r.nv + 1); i++) {
+        const a = pt(muscles.P, r.at + i), b = pt(muscles.P, l.at + i);
+        worst[part] = Math.max(worst[part], a.distanceTo(b.setZ(-b.z)));
+      }
+    }
+    expect(worst.body).toBeLessThan(0.2);
+    expect(worst.head).toBeLessThan(0.5);
+  });
+
+  test("they're in the rig's own frame, wherever the rig's parent puts it", () => {
+    const { rig, muscles } = build(), view = new M.muscles.MuscleView(muscles), camera = new THREE.PerspectiveCamera();
+    camera.position.set(300, 40, 175);
+    const posed = () => {
+      rig.pose(M.pose.PRESETS.run);
+      view.update(camera, M.REST_ARTIC, null, 1 / 60, 900);
+      view.pose();
+      return { points: muscles.P.slice(), head: muscles.head.mount.matrixWorld.clone() };
+    };
+    const alone = posed();
+    const parent = new THREE.Group();
+    parent.position.set(30, 0, -12);
+    parent.scale.setScalar(0.65);
+    parent.add(view.group, muscles.head.mount);
+    const moved = posed();
+    let worst = 0;
+    for (let i = 0; i < alone.points.length; i++) worst = Math.max(worst, Math.abs(alone.points[i] - moved.points[i]));
+    expect(worst).toBeLessThan(1e-4);
+    // the head's lines moved by the parent once, as the muscles drawn under it are
+    const e = new THREE.Vector3(1, 12, 0);
+    expect(e.clone().applyMatrix4(moved.head).distanceTo(parent.localToWorld(e.clone().applyMatrix4(alone.head)))).toBeLessThan(1e-4);
+    expect(alone.points.every(Number.isFinite)).toBe(true);
+  });
+
+  test("the face's muscles move with the jaw, the crown's don't", () => {
+    const { rig, head, muscles } = build(), view = new M.muscles.MuscleView(muscles), camera = new THREE.PerspectiveCamera();
+    rig.pose(M.pose.neutral());
+    const at = (artic: typeof M.REST_ARTIC) => {
+      view.update(camera, artic, null, 0, 900);
+      expect(view.faceMoved).toBe(true);
+      view.pose();
+      expect(view.faceMoved).toBe(false);
+      return muscles.P.slice();
+    };
+    const shut = at(M.REST_ARTIC), open = at({ ...M.REST_ARTIC, jaw: 1.8, lipAp: 1.8 });
+    const moved = (name: string) => {
+      const p = muscles.patches.find((q) => q.name === name)!;
+      let m = 0;
+      for (let i = p.at; i < p.at + (p.nu + 1) * (p.nv + 1); i++) m = Math.max(m, pt(shut, i).distanceTo(pt(open, i)));
+      return m;
+    };
+    expect(moved("mentalis.R")).toBeGreaterThan(0.5);
+    expect(moved("masseter.R")).toBeGreaterThan(0.3);
+    expect(moved("galea aponeurotica.R")).toBeLessThan(0.01);
+    expect(moved("occipitalis.R")).toBeLessThan(0.01);
+    // and the same mouth again isn't a move
+    view.update(camera, { ...M.REST_ARTIC, jaw: 1.8, lipAp: 1.8 }, null, 0, 900);
+    expect(view.faceMoved).toBe(false);
+    void head;
   });
 });
