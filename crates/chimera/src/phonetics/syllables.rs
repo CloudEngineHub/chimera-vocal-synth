@@ -208,7 +208,9 @@ impl<W: WordSource> FrontEnd for English<'_, W> {
         c.is_ascii_alphabetic() || c == '\'' || c == '‘'
     }
     fn continues(&self, c: char) -> bool {
-        self.starts(c) || c == '-'
+        // `‘` only starts a token, never continues an already-started English span, so mixed-script
+        // inputs like `hello-‘ni3’` and `hello‘nǐ’` hand `ni3`/`nǐ` to Mandarin as on `main`.
+        c.is_ascii_alphabetic() || c == '\'' || c == '-'
     }
     fn claims(&self, word: &str) -> bool {
         // Don't claim a bare/punctuation-only `‘` run (e.g. `в ‘доме’`) so non-English words keep
@@ -269,13 +271,24 @@ fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
             if !f.starts(c) || barred[k] > i {
                 continue;
             }
+            let mut j = i + 1;
+            while j < s.len() && f.continues(s[j]) {
+                j += 1;
+            }
+            let w: String = s[i..j].iter().collect();
+            if !f.claims(&w) {
+                barred[k] = j;
+                continue;
+            }
             // A leading left curly quote (`‘`) must not let a later front end (English) steal a
-            // word that an earlier front end (e.g. Pinyin in `‘nǐ’`, `‘-nǐ’`) claims right after
-            // it, and an earlier front end that declines the full word (`‘crème’`) stays barred
-            // across it so it can't claim a suffix (`ème`) afterward.
+            // word that an earlier front end (e.g. Pinyin in `‘nǐ’`, `‘-nǐ’`, `‘ni3’`) claims right
+            // after it, and an earlier front end that declines the full word (`‘crème’`) stays
+            // barred across it so it can't claim a suffix (`ème`) afterward. Checked after `claims`
+            // so a run of N `‘` (`‘‘‘ni3’`, `‘‘‘`) rejects each leading `‘` in O(1) without
+            // quadratic rescanning.
             if c == '‘' {
                 let mut next = i + 1;
-                while next < s.len() && matches!(s[next], '‘' | '-') {
+                while next < s.len() && s[next] == '-' {
                     next += 1;
                 }
                 if next < s.len() {
@@ -299,16 +312,8 @@ fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
                     }
                 }
             }
-            let mut j = i + 1;
-            while j < s.len() && f.continues(s[j]) {
-                j += 1;
-            }
-            let w: String = s[i..j].iter().collect();
-            if f.claims(&w) {
-                word = Some((k, j, w));
-                break;
-            }
-            barred[k] = j;
+            word = Some((k, j, w));
+            break;
         }
         if let Some((k, j, w)) = word {
             out.push(Token::Word(k, w));

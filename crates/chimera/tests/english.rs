@@ -181,11 +181,17 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
     for (quoted, plain) in [
         ("‘nǐ’", "nǐ"),
         ("‘‘nǐ’", "nǐ"),
+        ("‘‘‘ni3’", "ni3"),
         ("‘-nǐ’", "nǐ"),
+        ("‘-‘-‘-ni3’", "ni3"),
         ("‘ni3’", "ni3"),
         ("‘nǐ-hǎo’", "nǐ-hǎo"),
+        ("hello-‘ni3’", "hello ni3"),
+        ("hello‘nǐ’", "hello nǐ"),
+        ("hello-‘ni3’-world", "hello ni3 world"),
         ("в ‘доме’", "в доме"),
         ("в ‘’ доме", "в доме"),
+        ("в ‘-’ доме", "в доме"),
         ("‘crème’", "crème"),
         ("‘scène’", "scène"),
         ("‘schéma’", "schéma"),
@@ -194,21 +200,49 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
         ("‘Zürich’", "Zürich"),
     ] {
         assert_eq!(sing_ipa(quoted), sing_ipa(plain), "Sing({quoted}) vs Sing({plain})");
+        // Verify full syllable structure (Mandarin closing/onset_share/pitch/word_end, not just IPA)
+        let strip_text = |s: &str| {
+            lyrics_to_syllables(s, g)
+                .into_iter()
+                .map(|mut sy| {
+                    sy.text.clear();
+                    sy
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(strip_text(quoted), strip_text(plain), "Sing syllables({quoted}) vs Sing syllables({plain})");
     }
+    // Single-pass scan on a long run of `‘` before pinyin (no quadratic rescanning)
+    let many_quotes = format!("{}ni3’", "‘".repeat(2000));
+    assert_eq!(sing_ipa(&many_quotes), sing_ipa("ni3"));
 
     // Quoted hyphenated compounds share one outer-quote rule (`has_outer_closing_quote`) across
     // `word`, Speak, and Sing: strip the final quote only when it closes an outer quote opened at
-    // the token's start, leaving elided leads (`'round-the-womens'-wear`), closed first parts
-    // (`'sub'-womens'`, `‘sub’-womens’`, `‘’-womens’`), and inner paired apostrophes
-    // (`'rock-'n'-roll-womens'`) matching `main`.
+    // the token's start (after any leading hyphens), leaving elided leads
+    // (`'round-the-womens'-wear`), closed first parts (`'sub'-womens'`, `‘sub’-womens’`,
+    // `‘’-womens’`), and inner paired apostrophes (`'rock-'n'-roll-womens'`) matching `main`.
     for text in [
         "'sub-womens'",
         "‘sub-womens’",
         "‘sub-womens‘",
         "'sub-womens‘",
+        "sub-womens‘",
+        "-'sub-womens'",
+        "--'sub-womens'",
+        "-‘sub-womens’",
+        "-'sub'-womens'",
+        "-'round-the-womens'-wear",
+        "-'rock-'n'-roll-womens'",
+        "-'sub-womens'-",
+        "-sub-womens'",
+        "-'womens'",
+        "-'womens'-",
+        "'-womens'",
+        "-'-womens'",
+        "‘‘sub-womens’",
         "'don't-womens'",
         "'rock-'n'-roll-womens'",
-        "‘rock-‘n’-roll-womens’",
+        "‘rock-’n’-roll-womens’",
         "'rock-'n'-roll'-womens'",
         "'round-the-womens'-wear",
         "’round-the-womens’-wear",
@@ -230,11 +264,19 @@ fn curly_apostrophes_and_quoted_compounds_agree_across_word_speak_and_sing() {
         assert_eq!(speak_ipa(text), want, "Speak vs word({text})");
         assert_eq!(sing_ipa(text), want, "Sing vs word({text})");
     }
+    // Mid-token `‘` starts a new word in both Speak and Sing (never continues an English token).
+    for text in ["hello-‘sub-womens’", "‘rock-‘n’-roll-womens’"] {
+        assert_eq!(speak_ipa(text), sing_ipa(text), "Speak vs Sing({text})");
+    }
     // Sanity checks on quoted vs possessive outcomes and visible Sing chip spelling.
     assert_ne!(sing_ipa("'sub-womens'"), sing_ipa("sub-womens'"));
     assert_eq!(sing_ipa("'sub-womens'"), "sʌbwoʊmɛns");
+    assert_eq!(sing_ipa("-'sub-womens'"), "sʌbwoʊmɛns");
+    assert_eq!(sing_ipa("-‘sub-womens’"), "sʌbwoʊmɛns");
+    assert_eq!(sing_ipa("-'sub-womens'-"), "sʌbwɪmənz");
     assert_eq!(sing_ipa("‘sub-womens’"), "sʌbwoʊmɛns");
     assert_eq!(sing_ipa("'rock-'n'-roll-womens'"), "ɹɑkɛnɹoʊlwoʊmɛns");
+    assert_eq!(sing_ipa("‘rock-’n’-roll-womens’"), "ɹɑkɛnɹoʊlwoʊmɛns");
     assert_eq!(sing_ipa("'round-the-womens'-wear"), "ɹaʊndðəwɪmənzwɛɹ");
     assert_eq!(sing_ipa("’round-the-womens’-wear"), "ɹaʊndðəwɪmənzwɛɹ");
     assert_eq!(sing_ipa("sub-womens'"), "sʌbwɪmənz");

@@ -131,7 +131,9 @@ impl EnglishG2P {
     /// Text → phrases of segments.
     pub fn to_phrases(&self, text: &str) -> Vec<Phrase> {
         let mut phrases: Vec<Phrase> = Vec::new();
-        let normalized = expand_numbers(&text.replace(['‘', '’'], "'"));
+        // Keep `‘` intact until tokenisation so a mid-token `‘` starts a new word rather than
+        // continuing one (`hello-‘sub-womens’`, `sub-womens‘`), matching Sing.
+        let normalized = expand_numbers(&text.replace('’', "'"));
         // split on phrase punctuation, keeping the delimiter
         let parts = split_keeping(&normalized, is_phrase_punct);
         let mut words: Vec<String> = Vec::new();
@@ -169,7 +171,16 @@ impl EnglishG2P {
                 flush(part, &mut words);
             } else {
                 let lower = part.to_lowercase();
-                words.extend(lower.split(|c: char| !(c.is_ascii_lowercase() || c == '\'' || c == '-')).filter(|w| !w.is_empty()).map(str::to_string));
+                for raw in lower.split(|c: char| !(c.is_ascii_lowercase() || c == '\'' || c == '-' || c == '‘')).filter(|w| !w.is_empty()) {
+                    let mut start = 0;
+                    for (idx, ch) in raw.char_indices() {
+                        if ch == '‘' && idx > start {
+                            words.push(raw[start..idx].replace('‘', "'"));
+                            start = idx;
+                        }
+                    }
+                    words.push(raw[start..].replace('‘', "'"));
+                }
             }
         }
         flush("", &mut words);
@@ -178,7 +189,10 @@ impl EnglishG2P {
 
     /// One word → segments with lexical stress. `reduce`: weak forms of function words (speech).
     pub fn word(&self, w: &str, reduce: bool) -> Vec<Segment> {
-        let lower = if w.contains(['‘', '’']) { w.replace(['‘', '’'], "'").to_lowercase() } else { w.to_lowercase() };
+        // A trailing left curly quote (`‘`) is never a possessive apostrophe; strip it so direct
+        // `word()` agrees with Speak and Sing (`sub-womens‘`, `'sub-womens‘`).
+        let trimmed = w.trim_end_matches('‘');
+        let lower = if trimmed.contains(['‘', '’']) { trimmed.replace(['‘', '’'], "'").to_lowercase() } else { trimmed.to_lowercase() };
         let clean = lower.trim_matches('\'');
         let entry = homograph(clean).or_else(|| self.dict.as_ref().and_then(|d| d.get(clean)).map(String::as_str));
         if let Some(entry) = entry.filter(|e| !e.is_empty()) {
@@ -248,10 +262,12 @@ fn is_sibilant(ipa: &str) -> bool {
 }
 
 /// Whether the final `'` of a hyphenated token closes an outer quote that opened at the start of
-/// the token (`'sub-womens'`, `'don't-womens'`, `'rock-'n'-roll-womens'`), rather than belonging
-/// to the last part itself (`sub-womens'`, `'sub'-womens'`, `''-womens'`, `'sub-a'-womens'`,
-/// `'round-the-womens'-wear`). Shared by `EnglishG2P::word` and `syllables::English::word`.
+/// the token (`'sub-womens'`, `-'sub-womens'`, `'don't-womens'`, `'rock-'n'-roll-womens'`), rather
+/// than belonging to the last part itself (`sub-womens'`, `'sub'-womens'`, `''-womens'`,
+/// `'sub-a'-womens'`, `'round-the-womens'-wear`). Shared by `EnglishG2P::word` and
+/// `syllables::English::word`.
 pub(crate) fn has_outer_closing_quote(tok: &str) -> bool {
+    let tok = tok.trim_start_matches('-');
     if !(tok.starts_with('\'') && tok.ends_with('\'')) {
         return false;
     }
