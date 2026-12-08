@@ -205,30 +205,17 @@ pub struct English<'a, W: WordSource>(pub &'a W);
 
 impl<W: WordSource> FrontEnd for English<'_, W> {
     fn starts(&self, c: char) -> bool {
-        c.is_ascii_alphabetic() || c == '\'' || c == '‘'
+        c.is_ascii_alphabetic() || c == '\''
     }
     fn continues(&self, c: char) -> bool {
-        // `‘` only starts a token, never continues an already-started English span, so mixed-script
-        // inputs like `hello-‘ni3’` and `hello‘nǐ’` hand `ni3`/`nǐ` to Mandarin as on `main`.
-        c.is_ascii_alphabetic() || c == '\'' || c == '-'
-    }
-    fn claims(&self, word: &str) -> bool {
-        // Don't claim a bare/punctuation-only `‘` run (e.g. `в ‘доме’`) so non-English words keep
-        // their surrounding context intact.
-        !word.starts_with('‘') || word.chars().any(|c| c.is_ascii_alphabetic())
+        self.starts(c) || c == '-'
     }
     fn word(&self, tok: &str) -> Vec<Syllable> {
-        // typed hyphens split syllables explicitly ("ti-ger"); otherwise the dictionary decides.
-        // Normalise U+2018/U+2019 inside English's own word path so `'sub-womens'` and
-        // `‘sub-womens’` share `has_outer_closing_quote` with `EnglishG2P::word`.
-        let norm: std::borrow::Cow<'_, str> = if tok.contains(['‘', '’']) { tok.replace(['‘', '’'], "'").into() } else { tok.into() };
-        let strip_closing = super::english::has_outer_closing_quote(&norm);
+        // typed hyphens split syllables explicitly ("ti-ger"); otherwise the dictionary decides
         let parts: Vec<&str> = tok.split('-').filter(|p| !p.is_empty()).collect();
         let mut syls: Vec<Syllable> = Vec::new();
-        for (idx, part) in parts.iter().enumerate() {
-            let lookup_part = if strip_closing && idx + 1 == parts.len() { part.trim_end_matches(['\'', '‘', '’']) } else { part };
-            let lower = if lookup_part.contains(['‘', '’']) { lookup_part.replace(['‘', '’'], "'").to_lowercase() } else { lookup_part.to_lowercase() };
-            let sy = syllabify_segments(&self.0.word(&lower, false));
+        for part in &parts {
+            let sy = syllabify_segments(&self.0.word(&part.to_lowercase(), false));
             let spell: Vec<String> = if parts.len() > 1 {
                 let mut v = vec![part.to_string()];
                 v.extend(std::iter::repeat_n("~".to_string(), sy.len().saturating_sub(1)));
@@ -276,44 +263,11 @@ fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
                 j += 1;
             }
             let w: String = s[i..j].iter().collect();
-            if !f.claims(&w) {
-                barred[k] = j;
-                continue;
+            if f.claims(&w) {
+                word = Some((k, j, w));
+                break;
             }
-            // A leading left curly quote (`‘`) must not let a later front end (English) steal a
-            // word that an earlier front end (e.g. Pinyin in `‘nǐ’`, `‘-nǐ’`, `‘ni3’`) claims right
-            // after it, and an earlier front end that declines the full word (`‘crème’`) stays
-            // barred across it so it can't claim a suffix (`ème`) afterward. Checked after `claims`
-            // so a run of N `‘` (`‘‘‘ni3’`, `‘‘‘`) rejects each leading `‘` in O(1) without
-            // quadratic rescanning.
-            if c == '‘' {
-                let mut next = i + 1;
-                while next < s.len() && s[next] == '-' {
-                    next += 1;
-                }
-                if next < s.len() {
-                    let mut defer = false;
-                    for (p, e) in front_ends[..k].iter().enumerate() {
-                        if !e.starts(s[next]) || barred[p] > next {
-                            continue;
-                        }
-                        let mut e_end = next + 1;
-                        while e_end < s.len() && e.continues(s[e_end]) {
-                            e_end += 1;
-                        }
-                        if e.claims(&s[next..e_end].iter().collect::<String>()) {
-                            defer = true;
-                            break;
-                        }
-                        barred[p] = e_end;
-                    }
-                    if defer {
-                        continue;
-                    }
-                }
-            }
-            word = Some((k, j, w));
-            break;
+            barred[k] = j;
         }
         if let Some((k, j, w)) = word {
             out.push(Token::Word(k, w));
@@ -338,7 +292,7 @@ pub fn read_lyrics(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Syllable> {
     let mut out: Vec<Syllable> = Vec::new();
     // the word before this one and its front end, within a phrase
     let mut prev: Option<(usize, String)> = None;
-    for tok in lyric_tokens(&text.replace('’', "'"), front_ends) {
+    for tok in lyric_tokens(&super::english::normalize_apostrophes(text), front_ends) {
         match tok {
             Token::Mark(c) if is_lyric_punct(c) => {
                 prev = None;

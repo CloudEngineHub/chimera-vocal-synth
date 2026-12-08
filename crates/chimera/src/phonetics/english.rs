@@ -131,9 +131,7 @@ impl EnglishG2P {
     /// Text → phrases of segments.
     pub fn to_phrases(&self, text: &str) -> Vec<Phrase> {
         let mut phrases: Vec<Phrase> = Vec::new();
-        // Keep `‘` intact until tokenisation so a mid-token `‘` starts a new word rather than
-        // continuing one (`hello-‘sub-womens’`, `sub-womens‘`), matching Sing.
-        let normalized = expand_numbers(&text.replace('’', "'"));
+        let normalized = expand_numbers(&normalize_apostrophes(text));
         // split on phrase punctuation, keeping the delimiter
         let parts = split_keeping(&normalized, is_phrase_punct);
         let mut words: Vec<String> = Vec::new();
@@ -171,16 +169,7 @@ impl EnglishG2P {
                 flush(part, &mut words);
             } else {
                 let lower = part.to_lowercase();
-                for raw in lower.split(|c: char| !(c.is_ascii_lowercase() || c == '\'' || c == '-' || c == '‘')).filter(|w| !w.is_empty()) {
-                    let mut start = 0;
-                    for (idx, ch) in raw.char_indices() {
-                        if ch == '‘' && idx > start {
-                            words.push(raw[start..idx].replace('‘', "'"));
-                            start = idx;
-                        }
-                    }
-                    words.push(raw[start..].replace('‘', "'"));
-                }
+                words.extend(lower.split(|c: char| !(c.is_ascii_lowercase() || c == '\'' || c == '-')).filter(|w| !w.is_empty()).map(str::to_string));
             }
         }
         flush("", &mut words);
@@ -189,11 +178,8 @@ impl EnglishG2P {
 
     /// One word → segments with lexical stress. `reduce`: weak forms of function words (speech).
     pub fn word(&self, w: &str, reduce: bool) -> Vec<Segment> {
-        // A trailing left curly quote (`‘`) is never a possessive apostrophe; strip it so direct
-        // `word()` agrees with Speak and Sing (`sub-womens‘`, `'sub-womens‘`).
-        let trimmed = w.trim_end_matches('‘');
-        let lower = if trimmed.contains(['‘', '’']) { trimmed.replace(['‘', '’'], "'").to_lowercase() } else { trimmed.to_lowercase() };
-        let clean = lower.trim_matches('\'');
+        let lower = normalize_apostrophes(w).to_lowercase();
+        let clean = lower.trim_matches(['\'', '‘']);
         let entry = homograph(clean).or_else(|| self.dict.as_ref().and_then(|d| d.get(clean)).map(String::as_str));
         if let Some(entry) = entry.filter(|e| !e.is_empty()) {
             let mut segs = arpabet_to_segments(entry);
@@ -213,12 +199,9 @@ impl EnglishG2P {
             return segs;
         }
         // hyphenated compounds (before possessive recovery so exact dictionary parts like
-        // `grandmother's` win over whole-compound stem stripping). Keep leading `'` so a quoted
-        // first part (`'womens'-sub`) stays quoted, and strip the token's final `'` only when it
-        // closes an outer quote opened at the token's start (`'sub-womens'`,
-        // `'rock-'n'-roll-womens'`), leaving `'sub'-womens'` and `'round-the-womens'-wear` alone.
+        // `grandmother's` win over whole-compound stem stripping)
         if clean.contains('-') {
-            let split_src = if has_outer_closing_quote(&lower) { lower.trim_end_matches('\'') } else { lower.as_str() };
+            let split_src = if !lower.starts_with('\'') && lower.ends_with("s'") { lower.as_str() } else { clean };
             let mut segments = Vec::new();
             for part in split_src.split('-') {
                 let mut component = self.word(part, reduce);
@@ -257,38 +240,16 @@ impl EnglishG2P {
     }
 }
 
-fn is_sibilant(ipa: &str) -> bool {
-    matches!(ipa, "s" | "z" | "ʃ" | "ʒ" | "tʃ" | "dʒ")
+/// Normalise curly right apostrophes (`’`, U+2019) to ASCII `'`. Shared by `EnglishG2P::word`,
+/// `EnglishG2P::to_phrases`, and `syllables::read_lyrics` so curly apostrophes (`silicon’s`,
+/// `womens’`, `don’t`) read identically across Word, Speak, and Sing without feeding `‘` (U+2018)
+/// into Sing's tokeniser (which would steal `‘nǐ’` and `в ‘доме’` from Mandarin/Russian).
+pub(crate) fn normalize_apostrophes(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains('’') { s.replace('’', "'").into() } else { s.into() }
 }
 
-/// Whether the final `'` of a hyphenated token closes an outer quote that opened at the start of
-/// the token (`'sub-womens'`, `-'sub-womens'`, `'don't-womens'`, `'rock-'n'-roll-womens'`), rather
-/// than belonging to the last part itself (`sub-womens'`, `'sub'-womens'`, `''-womens'`,
-/// `'sub-a'-womens'`, `'round-the-womens'-wear`). Shared by `EnglishG2P::word` and
-/// `syllables::English::word`.
-pub(crate) fn has_outer_closing_quote(tok: &str) -> bool {
-    let tok = tok.trim_start_matches('-');
-    if !(tok.starts_with('\'') && tok.ends_with('\'')) {
-        return false;
-    }
-    let mut parts = tok.split('-').filter(|p| !p.is_empty()).peekable();
-    let Some(first) = parts.next() else {
-        return false;
-    };
-    if parts.peek().is_none() || (first.ends_with('\'') && first.len() > 1) {
-        return false;
-    }
-    while let Some(part) = parts.next() {
-        if parts.peek().is_none() {
-            return !part.starts_with('\'');
-        }
-        // A middle part ending with `'` closes the outer quote unless it opened its own paired
-        // quotes (`'n'` in `'rock-'n'-roll-womens'`).
-        if part == "'" || (part.ends_with('\'') && !part.starts_with('\'')) {
-            return false;
-        }
-    }
-    false
+fn is_sibilant(ipa: &str) -> bool {
+    matches!(ipa, "s" | "z" | "ʃ" | "ʒ" | "tʃ" | "dʒ")
 }
 
 fn push_seg(segs: &mut Vec<Segment>, ipa: &str) {
