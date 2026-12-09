@@ -209,6 +209,8 @@ fn curly_apostrophes_agree_across_word_speak_and_sing() {
         ("в ‘доме’", "в доме"),
         ("‘crème’", "crème"),
     ] {
+        // Compare sounds and syllable metadata only: `‘crème’` keeps the trailing `'` in its
+        // displayed chip (`me'`) while plain `crème` displays `me` (both matching `main`).
         let strip_text = |s: &str| {
             lyrics_to_syllables(s, g)
                 .into_iter()
