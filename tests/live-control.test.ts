@@ -1,7 +1,8 @@
 /**
  * Ownership and ordering of live control: the worklet applies messages in the order they arrive,
  * to the voice they were meant for (score messages right after a body change play on the new
- * voice; a beat stop cancels a hit sent just before it), and MIDI notes held on several
+ * voice; a beat stop cancels a hit sent just before it; a plan longer than the record area arrives
+ * whole, not cut at it), and MIDI notes held on several
  * keyboards/channels end only when the last one lets go. (Tagged releases: crates/chimera/tests/live_control.rs.)
  */
 import { describe, expect, test } from "bun:test";
@@ -9,7 +10,7 @@ import { wasmModule } from "./harness.ts";
 import { fromUtf8 } from "../src/wasm/wire.ts";
 
 describe("worklet ordering", () => {
-  test("a note scheduled right after a body change plays on the new voice; a stop cancels what came before it", async () => {
+  test("a note scheduled right after a body change plays on the new voice; a stop cancels what came before it; a plan longer than the record area goes in whole", async () => {
     type Proc = { port: { onmessage: ((e: { data: unknown }) => void) | null }; process: (i: unknown, o: Float32Array[][]) => boolean };
     let Ctor: (new (o: unknown) => Proc) | null = null;
     const posted: { type: string; body?: unknown; message?: string }[] = [];
@@ -25,10 +26,11 @@ describe("worklet ordering", () => {
     const block = () => p.process([], [[new Float32Array(128)]]);
     // the processor's engine, for inspection
     const { x, h } = p as unknown as { x: Record<string, (...a: number[]) => number> & { memory: WebAssembly.Memory }; h: number };
-    const scoreSize = () => {
+    const score = (): { t0: number }[] => {
       x.engine_score_json(h);
-      return JSON.parse(fromUtf8(new Uint8Array(x.memory.buffer, x.chimera_result_ptr(), x.chimera_result_len()))).length;
+      return JSON.parse(fromUtf8(new Uint8Array(x.memory.buffer, x.chimera_result_ptr(), x.chimera_result_len())));
     };
+    const scoreSize = () => score().length;
     const body = () => ({ female: x.engine_body_female(h), child: x.engine_body_child(h) });
     const FEMALE = { female: 1, child: 0 }, MALE = { female: 0, child: 0 }, CHILD = { female: 0, child: 1 };
 
@@ -57,6 +59,17 @@ describe("worklet ordering", () => {
     expect(scoreSize()).toBe(12000);
     send({ type: "stopSpeech" });
     block();
+    expect(scoreSize()).toBe(0);
+
+    // one plan longer than the record area (a long text in Speak) goes in whole, every piece on the
+    // same clock, and only the first piece replaces what was there; an empty plan still clears it
+    const long = Array.from({ length: 10000 }, (_, i) => ({ ...breath, t0: 1 + i * 1e-3, t1: 1.5 + i * 1e-3, label: `l${i}` }));
+    send({ type: "schedule", gestures: [breath], segments: [], end: 1, id: 20, replace: false });
+    send({ type: "schedule", gestures: long, segments: [], end: 11, id: 21, replace: true });
+    const held = score();
+    expect(held.length).toBe(10000);
+    expect(held.every((g, i) => Math.abs(g.t0 - held[0].t0 - i * 1e-3) < 1e-9)).toBe(true);
+    send({ type: "schedule", gestures: [], segments: [], end: 0, id: 22, replace: true });
     expect(scoreSize()).toBe(0);
     expect(posted.filter((m) => m.type === "error")).toEqual([]);
   });

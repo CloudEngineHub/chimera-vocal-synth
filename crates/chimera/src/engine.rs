@@ -19,7 +19,8 @@ use crate::voice::human_voice::{HumanVoice, SourcePatch, VoiceTelemetry, oversam
 
 /// Samples per sub-block: the browser's render quantum, kept for every host.
 pub const SUB_BLOCK: usize = 128;
-/// Gestures taken from one schedule command (as the TypeScript worklet did).
+/// Gestures shifted onto the voice clock at a time (the scratch's size): a longer plan goes in
+/// pieces of this many. Also the wasm record area's size, so the worklet sends pieces too.
 pub const MAX_SCHEDULE: usize = 4000;
 
 /// Default pitch per body (Hz): the presets', blended geometrically in between.
@@ -213,20 +214,25 @@ impl Engine {
     }
 
     /// Schedule gestures planned with times relative to "now": they are shifted onto the voice
-    /// clock by `clock + lead`. Returns that offset (the plan's time 0 on the voice clock).
+    /// clock by `clock + lead`. Returns that offset (the plan's time 0 on the voice clock). The
+    /// score holds `GestureScore::CAPACITY`, what it holds already included; past that it drops
+    /// the rest (and counts them).
     pub fn schedule(&mut self, gestures: &[Gesture], lead: f64, replace: bool) -> f64 {
         let off = self.voice.clock + lead;
-        self.scratch.clear();
-        for g in gestures.iter().take(MAX_SCHEDULE) {
-            let mut g = *g;
-            g.t0 += off;
-            g.t1 += off;
-            self.scratch.push(g);
-        }
         if replace {
             self.voice.cancel_score();
         }
-        self.voice.schedule(&self.scratch);
+        // a scratch's worth at a time, all on one clock (a long plan's tail was dropped)
+        for piece in gestures.chunks(MAX_SCHEDULE) {
+            self.scratch.clear();
+            for g in piece {
+                let mut g = *g;
+                g.t0 += off;
+                g.t1 += off;
+                self.scratch.push(g);
+            }
+            self.voice.schedule(&self.scratch);
+        }
         off
     }
 

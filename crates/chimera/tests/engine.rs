@@ -221,3 +221,22 @@ fn restating_the_source_during_a_scored_note_changes_nothing() {
     let first = plain.iter().zip(&restated).position(|(a, b)| a.to_bits() != b.to_bits());
     assert_eq!(first, None, "the same source, set again, changed the sound");
 }
+
+/// A plan longer than one schedule's worth (`MAX_SCHEDULE`) lost its tail without a word: the
+/// plugin's Speak says each line as one plan, and a long line went quiet partway through.
+#[test]
+fn a_plan_longer_than_max_schedule_is_scheduled_whole() {
+    use chimera::control::score::ControlKey;
+    use chimera::engine::MAX_SCHEDULE;
+    let mut breath = Targets::default();
+    breath.set(ControlKey::BREATH, 0.5);
+    let plan: Vec<Gesture> = (0..2 * MAX_SCHEDULE + 500).map(|i| Gesture::new(1.0 + i as f64 * 1e-3, 1.5 + i as f64 * 1e-3, 0.04, 0.05, 1.0, breath)).collect();
+    let mut e = Engine::new(48000.0);
+    e.schedule(&plan[..10], 0.03, false);
+    let off = e.schedule(&plan, 0.03, true);
+    let score = e.score().gestures();
+    // all of it, and only it: the plan it replaced is gone
+    assert_eq!(score.len(), plan.len());
+    // every piece on the same clock
+    assert!(score.iter().zip(&plan).all(|(s, p)| s.t0 == p.t0 + off && s.t1 == p.t1 + off));
+}

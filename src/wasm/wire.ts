@@ -44,6 +44,29 @@ export function fromUtf8(b: Uint8Array): string {
   return s;
 }
 
+/** An engine instance's exports (crates/chimera-wasm), as the worklet holds them. */
+type EngineExports = { memory: WebAssembly.Memory } & Record<string, (...a: number[]) => number>;
+
+/** The records the engine's record area holds (`MAX_SCHEDULE` in `crates/chimera/src/engine.rs`). */
+export const MAX_SCHEDULE = 4000;
+
+/**
+ * Schedule a plan through the engine's record area, a record area's worth at a time: the clock
+ * doesn't move between the calls, so every piece gets the same offset, and only the first replaces
+ * (an empty plan still does, so one call at least). Returns the offset (the plan's time 0 on the
+ * voice clock).
+ */
+export function scheduleRecords(x: EngineExports, h: number, gestures: readonly Gesture[], lead: number, replace: boolean): number {
+  let off = 0;
+  let i = 0;
+  do {
+    const n = writeGestures(x.memory.buffer, x.engine_records(h), gestures.slice(i, i + MAX_SCHEDULE), MAX_SCHEDULE);
+    off = x.engine_schedule(h, n, lead, replace && i === 0 ? 1 : 0);
+    i += MAX_SCHEDULE;
+  } while (i < gestures.length);
+  return off;
+}
+
 /** Write gestures as records at byte offset `at` of `buf` (as many as fit in `max`). Returns the count written. */
 export function writeGestures(buf: ArrayBuffer, at: number, gestures: readonly Gesture[], max: number): number {
   const n = Math.min(gestures.length, max);

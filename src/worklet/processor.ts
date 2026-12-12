@@ -6,7 +6,7 @@
  * telemetry (~60 Hz). If the engine traps (a bug), the processor outputs silence from then on and
  * reports once; the main thread may build a new node, which restarts playback state.
  */
-import { writeGestures, writeSteps, fromUtf8, utf8, CONTROL_KEYS } from "../wasm/wire.ts";
+import { scheduleRecords, writeSteps, fromUtf8, utf8, CONTROL_KEYS } from "../wasm/wire.ts";
 import { TELE_HEADER, TELE_LABELS, decodeTelemetry, telemetryLength } from "./telemetry.ts";
 import type { ToWorklet, FromWorklet, TelemetryMessage } from "./protocol.ts";
 import type { BodyMix, CreatureTelemetry } from "../wasm/types.ts";
@@ -24,8 +24,6 @@ type Exports = { memory: WebAssembly.Memory } & Record<string, Fn>;
 
 const ARTIC_KEYS = CONTROL_KEYS.slice(0, 17);
 const SOURCE_KEYS = ["f0", "glide", "pressure", "breathiness", "tension", "fry", "roughness", "vibratoDepth", "vibratoRate", "drift", "voiced", "brightness"];
-/** gestures taken from one schedule message */
-const MAX_GESTURES = 4000;
 
 /** What the engine says about the creature it switched to (crates/chimera-wasm/src/lib.rs). */
 interface CreatureInfo {
@@ -134,8 +132,7 @@ class ChimeraProcessor extends AudioWorkletProcessor {
         break;
       case "schedule": {
         // planning happened on the main thread; the engine shifts the gestures onto its clock
-        const n = writeGestures(this.mem, x.engine_records(h), m.gestures, MAX_GESTURES);
-        const off = x.engine_schedule(h, n, m.lead ?? 0.03, m.replace ? 1 : 0);
+        const off = scheduleRecords(x, h, m.gestures, m.lead ?? 0.03, m.replace);
         if (m.segments.length) this.post({ type: "planned", id: m.id, t0: off, end: m.end + off, segments: m.segments.map((s) => ({ ...s, t0: s.t0 + off, t1: s.t1 + off })) });
         break;
       }
