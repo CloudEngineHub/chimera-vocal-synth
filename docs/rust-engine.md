@@ -56,9 +56,11 @@ port can be reviewed file against file. `chimera::engine::Engine` is the old pro
   which all reuse buffers held in their structs.
 - **Bounded state with defined overflow.** The gesture score holds at most
   `GestureScore::CAPACITY` (16 384) gestures. A gesture added past that is dropped and counted
-  (the TS score had no bound). Each `schedule` command takes at most 4 000 gestures, as the TS
-  worklet did. Pruning compacts in place and keeps insertion order, which matters because
-  blends sum in that order.
+  (the TS score had no bound). A plan is scheduled whole up to the score's room; past it the
+  rest is counted as dropped at once, without being shifted. The wasm record area holds 4 000
+  gestures (`MAX_SCHEDULE`) a call, so the worklet sends a longer plan in pieces and stops at
+  the room (`engine_score_room`, `engine_refuse`). Pruning compacts in place and keeps insertion
+  order, which matters because blends sum in that order.
 - **Commands that allocate.** These are meant for when nothing is sounding, or for a host that
   builds things off the audio thread:
   - a body switch (it builds a new airway network);

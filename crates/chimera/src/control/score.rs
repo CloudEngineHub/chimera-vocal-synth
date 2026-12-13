@@ -323,6 +323,16 @@ impl GestureScore {
         }
     }
 
+    /// Gestures `add` takes before it drops.
+    pub fn room(&self) -> usize {
+        Self::CAPACITY - self.gestures.len()
+    }
+
+    /// Count `n` gestures as dropped without looking at them: a plan's rest past the room.
+    pub fn refuse(&mut self, n: usize) {
+        self.dropped += n as u64;
+    }
+
     pub fn clear(&mut self) {
         self.gestures.clear();
         self.end = 0.0;

@@ -215,15 +215,18 @@ impl Engine {
 
     /// Schedule gestures planned with times relative to "now": they are shifted onto the voice
     /// clock by `clock + lead`. Returns that offset (the plan's time 0 on the voice clock). The
-    /// score holds `GestureScore::CAPACITY`, what it holds already included; past that it drops
-    /// the rest (and counts them).
+    /// score holds `GestureScore::CAPACITY`, what it holds already included; past its room the
+    /// rest is dropped (and counted).
     pub fn schedule(&mut self, gestures: &[Gesture], lead: f64, replace: bool) -> f64 {
         let off = self.voice.clock + lead;
         if replace {
             self.voice.cancel_score();
         }
+        // only what the score has room for is shifted, and the rest counted at once: shifting a
+        // gesture to drop it was work for nothing on the audio thread, and it grew with the plan
+        let (fits, rest) = gestures.split_at(gestures.len().min(self.voice.score.room()));
         // a scratch's worth at a time, all on one clock (a long plan's tail was dropped)
-        for piece in gestures.chunks(MAX_SCHEDULE) {
+        for piece in fits.chunks(MAX_SCHEDULE) {
             self.scratch.clear();
             for g in piece {
                 let mut g = *g;
@@ -233,7 +236,14 @@ impl Engine {
             }
             self.voice.schedule(&self.scratch);
         }
+        self.voice.score.refuse(rest.len());
         off
+    }
+
+    /// Count `n` gestures of a plan as dropped, unseen: the rest of one sent in pieces (through
+    /// the wasm record area) once the score had no room.
+    pub fn refuse(&mut self, n: usize) {
+        self.voice.score.refuse(n);
     }
 
     /// The vibrato depth (cents) of sung notes already scheduled, the sounding one included.
@@ -377,5 +387,25 @@ impl Engine {
 
     pub fn telemetry(&mut self, out: &mut VoiceTelemetry) {
         self.voice.telemetry(out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::score::{ControlKey, Targets};
+
+    /// Review of #239: shifting stops at the score's room. (What lands in the score can't show it:
+    /// `GestureScore::add` drops and counts past it one by one, the same result for more work.)
+    #[test]
+    fn a_plan_past_the_score_is_shifted_only_to_its_room() {
+        let mut breath = Targets::default();
+        breath.set(ControlKey::BREATH, 0.5);
+        let plan: Vec<Gesture> = (0..3 * GestureScore::CAPACITY).map(|i| Gesture::new(1.0 + i as f64 * 1e-3, 1.5 + i as f64 * 1e-3, 0.04, 0.05, 1.0, breath)).collect();
+        let mut e = Engine::new(48000.0);
+        let off = e.schedule(&plan, 0.03, true);
+        // the last piece shifted ends at the score's last slot (the whole plan's would end later)
+        assert_eq!(e.scratch.len(), GestureScore::CAPACITY % MAX_SCHEDULE);
+        assert_eq!(e.scratch.last().map(|g| g.t0), Some(plan[GestureScore::CAPACITY - 1].t0 + off));
     }
 }

@@ -205,6 +205,25 @@ pub unsafe extern "C" fn engine_schedule(h: *mut Handle, count: usize, lead: f64
     h.engine.schedule(&h.gestures, lead, replace != 0)
 }
 
+/// Gestures the score has room for. JavaScript sends a long plan in pieces and stops here: past
+/// it they'd be encoded only to be dropped.
+///
+/// # Safety
+/// `h` must be a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn engine_score_room(h: *mut Handle) -> usize {
+    handle!(h).engine.score().room()
+}
+
+/// Count `n` gestures of a plan as dropped: past the score's room, they weren't sent.
+///
+/// # Safety
+/// `h` must be a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn engine_refuse(h: *mut Handle, n: usize) {
+    handle!(h).engine.refuse(n);
+}
+
 /// A scratch array of 32 f64 for value-carrying calls (artic patches, source patches).
 ///
 /// # Safety

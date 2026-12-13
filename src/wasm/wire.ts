@@ -51,29 +51,39 @@ type EngineExports = { memory: WebAssembly.Memory } & Record<string, (...a: numb
 export const MAX_SCHEDULE = 4000;
 
 /**
- * Schedule a plan through the engine's record area, a record area's worth at a time: the clock
- * doesn't move between the calls, so every piece gets the same offset, and only the first replaces
- * (an empty plan still does, so one call at least). Returns the offset (the plan's time 0 on the
- * voice clock).
+ * Schedule a plan through the engine's record area, a record area's worth at a time, while the
+ * score has room: past it a gesture would be encoded only to be dropped, so the rest is counted at
+ * once. The clock doesn't move between the calls, so every piece gets the same offset, and only the
+ * first replaces (an empty plan still does, so one call at least). Returns the offset (the plan's
+ * time 0 on the voice clock).
  */
 export function scheduleRecords(x: EngineExports, h: number, gestures: readonly Gesture[], lead: number, replace: boolean): number {
+  // a replacing plan has the whole score, so its first piece is a full one
+  let room = replace ? MAX_SCHEDULE : x.engine_score_room(h);
+  let first = replace ? 1 : 0;
   let off = 0;
   let i = 0;
   do {
-    const n = writeGestures(x.memory.buffer, x.engine_records(h), gestures.slice(i, i + MAX_SCHEDULE), MAX_SCHEDULE);
-    off = x.engine_schedule(h, n, lead, replace && i === 0 ? 1 : 0);
-    i += MAX_SCHEDULE;
-  } while (i < gestures.length);
+    const n = writeGestures(x.memory.buffer, x.engine_records(h), gestures, Math.min(MAX_SCHEDULE, room), i);
+    off = x.engine_schedule(h, n, lead, first);
+    first = 0;
+    i += n;
+    room = x.engine_score_room(h);
+  } while (i < gestures.length && room > 0);
+  if (i < gestures.length) x.engine_refuse(h, gestures.length - i);
   return off;
 }
 
-/** Write gestures as records at byte offset `at` of `buf` (as many as fit in `max`). Returns the count written. */
-export function writeGestures(buf: ArrayBuffer, at: number, gestures: readonly Gesture[], max: number): number {
-  const n = Math.min(gestures.length, max);
+/**
+ * Write gestures from index `from` as records at byte offset `at` of `buf` (as many as fit in
+ * `max`). Returns the count written.
+ */
+export function writeGestures(buf: ArrayBuffer, at: number, gestures: readonly Gesture[], max: number, from = 0): number {
+  const n = Math.max(0, Math.min(gestures.length - from, max));
   const dv = new DataView(buf, at, n * GESTURE_RECORD);
   const bytes = new Uint8Array(buf, at, n * GESTURE_RECORD);
   for (let i = 0; i < n; i++) {
-    const g = gestures[i];
+    const g = gestures[from + i];
     const o = i * GESTURE_RECORD;
     const head = [g.t0, g.t1, g.rampIn, g.rampOut, g.strength, g.speed ?? NaN, g.releaseHold ?? NaN, g.tag ?? NaN];
     for (let j = 0; j < 8; j++) dv.setFloat64(o + j * 8, head[j], true);

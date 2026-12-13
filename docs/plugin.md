@@ -437,7 +437,8 @@ line breaks, and punctuation inside one makes phrases with pauses, as on the web
   changes, and at `initialize`: `to_phrases` (or the IPA tokenizer) then `plan_phrases`, for
   `default_f0(body)`. The audio thread gets a `Vec<Vec<Gesture>>` through `Pending`, and hands the old
   one back through a `retired` slot. A note only calls `Engine::schedule`, which copies into reserved
-  buffers, so it allocates nothing. A line is cut at `MAX_SCHEDULE` (4000) gestures, about a minute.
+  buffers, so it allocates nothing. A line is cut at `GestureScore::CAPACITY` (16 384 gestures,
+  about ten minutes of speech), and only what fits is copied.
 - **The key transposes, like a sampler.** C4 (60) speaks at the body's natural pitch; each semitone
   moves the whole contour through `HumanVoice::bend`, on top of the pitch wheel. A plan isn't rebuilt
   per note. Velocity does nothing here.

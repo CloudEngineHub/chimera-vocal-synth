@@ -240,3 +240,31 @@ fn a_plan_longer_than_max_schedule_is_scheduled_whole() {
     // every piece on the same clock
     assert!(score.iter().zip(&plan).all(|(s, p)| s.t0 == p.t0 + off && s.t1 == p.t1 + off));
 }
+
+/// Past the score's room a plan's gestures are dropped: a plan added to a partly full score takes
+/// the room left, a replacing one the whole score, and the rest is counted. (That the shifting
+/// stops at the room too is `engine::tests::a_plan_past_the_score_is_shifted_only_to_its_room`.)
+#[test]
+fn a_plan_past_the_score_stops_at_its_room_and_counts_the_rest() {
+    use chimera::control::score::{ControlKey, GestureScore};
+    let mut breath = Targets::default();
+    breath.set(ControlKey::BREATH, 0.5);
+    let plan: Vec<Gesture> = (0..3 * GestureScore::CAPACITY).map(|i| Gesture::new(1.0 + i as f64 * 1e-3, 1.5 + i as f64 * 1e-3, 0.04, 0.05, 1.0, breath)).collect();
+    let mut e = Engine::new(48000.0);
+    // a score partly full: a plan added to it takes the room left
+    e.schedule(&plan[..100], 0.03, false);
+    let off = e.schedule(&plan, 0.03, false);
+    assert_eq!(e.score().size(), GestureScore::CAPACITY);
+    assert_eq!(e.score().room(), 0);
+    assert_eq!(e.score().dropped, (plan.len() - (GestureScore::CAPACITY - 100)) as u64);
+    assert!(e.score().gestures()[100..].iter().zip(&plan).all(|(s, p)| s.t0 == p.t0 + off));
+    // a replacing plan has the whole score
+    let dropped = e.score().dropped;
+    let off = e.schedule(&plan, 0.03, true);
+    assert_eq!(e.score().size(), GestureScore::CAPACITY);
+    assert_eq!(e.score().dropped - dropped, (plan.len() - GestureScore::CAPACITY) as u64);
+    assert!(e.score().gestures().iter().zip(&plan).all(|(s, p)| s.t0 == p.t0 + off));
+    // a full score takes nothing more, and counts it
+    e.schedule(&plan[..10], 0.03, false);
+    assert_eq!(e.score().dropped - dropped, (plan.len() - GestureScore::CAPACITY + 10) as u64);
+}
