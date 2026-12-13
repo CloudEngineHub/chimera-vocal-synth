@@ -18,10 +18,13 @@ const FS = 48000;
 let voice = new WasmVoice(FS);
 /** what the worklet answers when a scheduled plan starts (singing.ts registers one at import) */
 let planned: (m: { type: "planned"; id: number; t0: number; end: number }) => void = () => {};
+/** what the store does when the audio is rebuilt lighter (an overloaded device) */
+let rebuilt: () => void = () => {};
 const fakeEngine = {
   latest: null,
   voiceClock: () => voice.clock,
   onPlanned: (f: typeof planned) => ((planned = f), () => {}),
+  onRebuilt: (f: () => void) => ((rebuilt = f), () => {}),
   scheduleGestures: (gs: Gesture[], lead = 0.006) => {
     voice.schedule(gs, lead);
   },
@@ -491,14 +494,15 @@ describe("a main button pressed before the audio is up", () => {
     useStore.setState({ mode: "play" });
   });
 
-  test("Speak says nothing if the tab or the body changed while the audio started or the dictionary loaded", async () => {
+  test("Speak says nothing if the tab or the body changed while the audio started or the dictionary loaded (an audio rebuilt meanwhile isn't a stop)", async () => {
     const useStore = await store();
-    const { g2p, speakText } = await import("../src/ui/speech.ts");
+    const { g2p, speakText, speakingNow } = await import("../src/ui/speech.ts");
     const st = useStore.getState;
     voice = new WasmVoice(FS);
     let scheduled = 0;
     const schedule = engineStub.schedule as typeof fakeEngine.schedule;
-    engineStub.schedule = (plan: { gestures: Gesture[] }) => (scheduled++, schedule(plan));
+    // each plan its own id, as the engine gives them
+    engineStub.schedule = (plan: { gestures: Gesture[] }) => (schedule(plan), ++scheduled);
     const load = g2p.load;
     const source = st().source;
     let loaded!: () => void;
@@ -541,6 +545,21 @@ describe("a main button pressed before the audio is up", () => {
     expect(await first).toBeNull();
     expect(await second).not.toBeNull();
     expect(scheduled).toBe(1);
+
+    // the audio rebuilt lighter while the dictionary loads (a slow device does both): the player
+    // stopped nothing, so it's said, on the new engine
+    loading();
+    const meanwhile = say();
+    await null;
+    expect(asked).toBe(1);
+    rebuilt();
+    loaded();
+    expect(await meanwhile).not.toBeNull();
+    expect(scheduled).toBe(2);
+    expect(speakingNow()).toBe(true);
+    // and a rebuild while it's said ends it, as before: the old engine's score is gone
+    rebuilt();
+    expect(speakingNow()).toBe(false);
 
     st().setMode("play");
     useStore.setState({ source });

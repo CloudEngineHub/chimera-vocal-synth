@@ -58,7 +58,10 @@ export interface SpokenPlan {
 let current: SpokenPlan | null = null;
 /** the plan a stop cut short: its words are no longer being said */
 let cutId = -1;
-/** bumped by every stop and every new request: text still waiting for audio or the dictionary then gives up */
+/**
+ * bumped by every stop by the player and every new request: text still waiting for audio or the
+ * dictionary then gives up (the audio rebuilt lighter isn't a stop: see `cutSpeech`)
+ */
 let speakToken = 0;
 const listeners = new Set<(p: SpokenPlan | null) => void>();
 engine.onPlanned((m) => {
@@ -95,8 +98,8 @@ export function speakPhrases(phrases: { segments: Segment[]; intonation?: "state
 
 /**
  * Say text: IPA, or words read as `lang` (English unless said), after `ready` (e.g. audio startup)
- * resolves. Says nothing (null) if stopped meanwhile (the tab or the body changing, the audio
- * rebuilt) or asked to say something else.
+ * resolves. Says nothing (null) if stopped meanwhile (the tab or the body changing) or asked to say
+ * something else; a rebuild of the audio done meanwhile doesn't stop it.
  */
 export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; body: BodyMix; rate: number; f0: number }, ready?: () => Promise<void>): Promise<SpokenPlan | null> {
   const token = ++speakToken;
@@ -120,8 +123,17 @@ export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; bo
   return speakPhrases(phrases, { ...o, englishSpeech: o.ipa || (o.lang ?? "en") === "en" });
 }
 
+/** The player stops speech (Stop, the tab, the body): what is being said, and text still waiting. */
 export function stopSpeaking(): void {
   speakToken++;
+  cutSpeech();
+}
+
+/**
+ * What the engine is saying ends, but text still waiting is said after all: the audio rebuilt
+ * lighter (an overloaded device) took the old engine's score, and the player stopped nothing.
+ */
+export function cutSpeech(): void {
   engine.stopSpeech();
   if (current) cutId = current.id;
 }
