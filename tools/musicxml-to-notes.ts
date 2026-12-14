@@ -11,11 +11,13 @@
  * skipped; a sung note with no lyric holds the previous vowel (a melisma, `-`).
  *
  * Form: repeats and 1st/2nd endings are written out, and each pass through a repeat sings its
- * own lyric line (verse 2 on the second time) when the score has one. D.C., D.S., To Coda and
- * Fine stop the tool, whether written as playback marks or only as text, and so do segno and coda
- * signs: write the jumps out in the score. Only the converted part is checked, so a jump marked
- * in another part alone is sung straight through. A form that plays more than `MAX_PLAYED`
- * measures stops it too, and so does a part with two voices on one staff: split them into parts.
+ * own lyric line (verse 2 on the second time) when the score has one. Jumps are not followed:
+ * segno and coda signs and the playback marks (`<sound dacapo|dalsegno|tocoda|fine|segno|coda>`)
+ * stop the tool, and a direction whose text mentions D.C., D.S., Da Capo, Dal Segno, Coda or Fine
+ * is warned about and sung straight through. Write the jumps out in the score. Only the converted
+ * part is checked, so a jump marked in another part alone is sung straight through. A form that
+ * plays more than `MAX_PLAYED` measures stops it too, and so does a part with two voices on one
+ * staff: split them into parts.
  *
  * Lyrics: a score splits words into syllables its own way ("to-ge-ther"), and the dictionary
  * can't say a lone "ge". So each word is joined back up and syllabified by the engine's
@@ -35,9 +37,8 @@ const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11
 /** the most measures a form may play once written out: a few hours of song, and a stop for a
  *  repeat count like 2000000000 that would otherwise grow the play order until memory runs out */
 const MAX_PLAYED = 10_000;
-/** the text of a direction that is a jump: D.C., D.C, DC, D.S. (alone, or before "al ..." or a parenthetical, so "DC Choir" is not one), or
- *  one that begins with Da Capo, Dal Segno, To Coda, al Coda or al Fine ("Ode to Coda" is not one), or Fine or Coda on its own (a "(2nd time)" after it allowed) */
-const JUMP_WORDS = /^\s*D\s*\.?\s*[CS]\s*\.?\s*(?:al\b.*|\([^)]*\))?\s*$|^\s*(?:Da\s+Capo|Dal\s+Segno)\b|^\s*(?:To|al)\s+Coda\b|^\s*al\s+Fine\b|^\s*(?:Fine|Coda)\s*[.!]?\s*(?:\([^)]*\))?\s*$/i;
+/** direction text that mentions a jump. It only warns, so it may be loose: "Ode to Coda" warns too */
+const JUMP_TEXT = /\bD\.? ?[CS]\b|\bDa Capo\b|\bDal Segno\b|\bCoda\b|\bFine\b/i;
 
 /** the inside of a start tag after its name: quoted attribute values may hold `>` */
 const TAG_REST = String.raw`(?:"[^"]*"|'[^']*'|[^>"'])*`;
@@ -77,12 +78,16 @@ function unescape(s: string): string {
   );
 }
 
-/** the text of a `<words>` body: CDATA sections as written, the rest unescaped */
+/** the text of a `<direction-type>`: its tags taken out (each one a space, as a score splits
+ *  formatted text over several `<words>`), CDATA sections as written, the rest unescaped, and
+ *  whitespace collapsed */
 function directionText(raw: string): string {
   return raw
     .split(/(<!\[CDATA\[[\s\S]*?\]\]>)/)
-    .map((part) => (part.startsWith("<![CDATA[") ? printable(part.slice(9, -3)) : unescape(part)))
-    .join("");
+    .map((part) => (part.startsWith("<![CDATA[") ? printable(part.slice(9, -3)) : unescape(part.replace(new RegExp(`<${TAG_REST}>`, "g"), " "))))
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** a start tag's attributes, whatever their order or quotes (`number="1" type="start"` or
@@ -163,13 +168,13 @@ for (const m of measures) {
   // elements and attributes are read outside CDATA, where a `<segno/>` is only text
   const markup = m.xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
   const marks = attrs(markup, "sound").some((a) => "dacapo" in a || "dalsegno" in a || "tocoda" in a || "fine" in a || "segno" in a || "coda" in a);
-  // a direction's `<words>` read as one text: a score splits "Da Capo" over two of them
-  const words = [...m.xml.matchAll(new RegExp(`<direction-type${TAG_REST}>([\\s\\S]*?)</direction-type\\s*>`, "g"))]
-    .map((d) => [...d[1].matchAll(new RegExp(`<words${TAG_REST}>([\\s\\S]*?)</words\\s*>`, "g"))].map((w) => directionText(w[1])).join("").trim())
-    .find((w) => JUMP_WORDS.test(w));
-  // what the message names: the text, or the sign (a playback mark names nothing more)
-  const named = words ? `"${words}": ` : has(markup, "segno") ? "a segno sign: " : has(markup, "coda") ? "a coda sign: " : marks ? "" : null;
+  const named = has(markup, "segno") ? "a segno sign: " : has(markup, "coda") ? "a coda sign: " : marks ? "" : null;
   if (named !== null) fail(`measure ${m.number}: ${named}D.C., D.S., To Coda and Fine jumps are not supported; write the jumps out in the score`);
+  // text only warns: a `<direction-type/>` has no text, so only start tags that are not empty count
+  for (const d of m.xml.matchAll(new RegExp(`<direction-type(?:\\s${TAG_REST})?(?<!/)>([\\s\\S]*?)</direction-type\\s*>`, "g"))) {
+    const text = directionText(d[1]);
+    if (JUMP_TEXT.test(text)) console.error(`warning: measure ${m.number}: "${text}" looks like a jump; jumps are not followed, so write them out in the score`);
+  }
 }
 
 // Play order: repeats (`<repeat direction=... times=...>`) and voltas (`<ending number="1, 2">`)
