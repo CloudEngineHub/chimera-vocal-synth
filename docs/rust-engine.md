@@ -58,9 +58,12 @@ port can be reviewed file against file. `chimera::engine::Engine` is the old pro
   `GestureScore::CAPACITY` (16 384) gestures. A gesture added past that is dropped and counted
   (the TS score had no bound). A plan is scheduled whole up to the score's room; past it the
   rest is counted as dropped at once, without being shifted. The wasm record area holds 4 000
-  gestures (`MAX_SCHEDULE`) a call, so the worklet sends a longer plan in pieces and stops at
-  the room (`engine_score_room`, `engine_refuse`). Pruning compacts in place and keeps insertion
-  order, which matters because blends sum in that order.
+  gestures (`MAX_SCHEDULE`) a call, so the worklet sends a longer plan in pieces, the first with
+  its message and then one a render quantum, all on the first piece's offset (a piece is minutes
+  of speech, so they're in long before they play), and stops at the room (`engine_score_room`,
+  `engine_refuse`). Whatever empties the score (a stop, a replacing plan, a body change, the beat
+  stopping) drops the pieces still to come. Pruning compacts in place and keeps insertion order,
+  which matters because blends sum in that order.
 - **Commands that allocate.** These are meant for when nothing is sounding, or for a host that
   builds things off the audio thread:
   - a body switch (it builds a new airway network);

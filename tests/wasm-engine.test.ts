@@ -117,9 +117,9 @@ describe("wasm engine", () => {
   });
 
   // review of #239: past the score's room a plan's gestures are only dropped, so encoding and sending
-  // them was work for nothing in the worklet's message handler (on the audio thread), and it grew
-  // with the plan: 79,000 gestures took 20 ms
-  test.skipIf(!existsSync(WASM))("the worklet's work on a plan far past the score's room stops at the room", () => {
+  // them was work for nothing on the audio thread, and it grew with the plan: 79,000 gestures took
+  // 20 ms (the worklet sends these pieces a render quantum apart: tests/live-control.test.ts)
+  test.skipIf(!existsSync(WASM))("a plan far past the score's room is sent a record area at a time, and stops at the room", () => {
     const x = instance();
     const fn = (name: string) => x[name] as F;
     const h = fn("engine_new")(48000);
