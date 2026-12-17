@@ -15,7 +15,7 @@ use chimera::phonetics::english::EnglishG2P;
 use chimera::phonetics::mandarin::MandarinLexicon;
 use chimera::phonetics::spanish::SpanishG2P;
 use chimera::phonetics::syllables::{Lang, lyrics_in};
-use chimera::phonetics::{Segment, Syllable, finnish, ipa, songs, turkish, vowel_data};
+use chimera::phonetics::{Segment, Syllable, california, finnish, ipa, songs, turkish, vowel_data};
 use chimera::voice::human_airway::HumanAirway;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -171,6 +171,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
                 Lang::Fi => to_json(&finnish::word(&word)),
             }
         }
+        "californiaSpeech" => to_json(&california::read(&st.g2p, &arg::<String>(req, "text")?, &arg::<PlanOptions>(req, "options")?)),
         "zhLoad" => {
             st.mandarin.load(&arg::<String>(req, "text")?);
             Ok(json!(true))

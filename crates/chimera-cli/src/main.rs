@@ -18,7 +18,7 @@ const USAGE: &str = "\
 usage: chimera <command> [args] [--float]
 
   render speech  <out> [\"ipa / ipa\"] [male|female|child]
-  render text    <out> [\"English text.\"] [male|female|child]
+  render text    <out> [\"English text.\"] [male|female|child] [--dialect original|california]
   render turkish <out> [\"Türkçe metin.\"] [male|female|child]
   render mandarin <out> [\"你好。\"] [male|female|child]
   render spanish <out> [\"Texto español.\"] [male|female|child] [--dialect neutro|rioplatense|castellano]
