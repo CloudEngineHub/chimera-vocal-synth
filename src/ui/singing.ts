@@ -131,6 +131,7 @@ export const useSing = create<SingState>((set, get) => ({
   },
   setDialect: (dialect) => {
     const s = get();
+    stopDemo();
     set({ dialect, syllables: lyricsToSyllables(s.lyrics, s.lang, dialect), cursor: 0 });
   },
   setCursor: (i) => {

@@ -197,6 +197,24 @@ describe("Sing mode, live keys", () => {
     expect(sing().lyrics).toBe("typed during the song");
   });
 
+  test("changing the accent while a tune plays stops it and reads the lyrics in the new accent", async () => {
+    voice = new WasmVoice(FS);
+    const sing = useSing.getState;
+    sing().setLang("es");
+    sing().setDialect("neutro");
+    sing().setLyrics("llave");
+    expect(sing().syllables[0].onset[0].ipa).toBe("ʝ");
+    await playTune("joyful", MALE, () => Promise.resolve());
+    expect(sing().playing).toBe("joyful");
+    sing().setDialect("rioplatense");
+    expect(sing().playing).toBeNull();
+    expect(sing().syllables[0].onset[0].ipa).toBe("ʃ");
+    sing().setDialect("neutro");
+    sing().setLang("en");
+    sing().setTune("dreamy");
+    sing().setLyrics("Hello there");
+  });
+
   test("a run's hooks: no start for a run stopped while starting; a stop from anywhere is reported", async () => {
     // Video's clip lives in these: it once began recording for a start that had been cancelled
     voice = new WasmVoice(FS);
