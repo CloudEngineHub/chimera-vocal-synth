@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { inPlugin } from "../audio/pluginBridge.ts";
 import type { BodyMix } from "../wasm/types.ts";
-import { EnglishG2P, MandarinLexicon, finnishPhrases, turkishPhrases, type Lang, type Phrase } from "../wasm/engine.ts";
+import { EnglishG2P, MandarinLexicon, finnishPhrases, turkishPhrases, type DialectPreset, type Lang, type Phrase } from "../wasm/engine.ts";
 import { tokenizeIpa } from "../wasm/engine.ts";
 import { planPhrases, type Plan, type Segment } from "../wasm/engine.ts";
 import { engine } from "../audio/AudioEngine.ts";
@@ -88,7 +88,7 @@ export function transcribe(phrases: { segments: Segment[]; intonation?: string }
   return phrases.map((p) => p.segments.map((s) => (s.stress === 1 ? "ˈ" : s.stress === 2 ? "ˌ" : "") + s.ipa + (s.wordEnd ? " " : "")).join("").trim() + (p.intonation === "question" ? "?" : "")).join(" | ");
 }
 
-export function speakPhrases(phrases: { segments: Segment[]; intonation?: "statement" | "question" | "flat"; pause?: number; words?: string[] }[], o: { body: BodyMix; rate: number; f0: number; englishSpeech?: boolean }): SpokenPlan {
+export function speakPhrases(phrases: { segments: Segment[]; intonation?: "statement" | "question" | "flat"; pause?: number; words?: string[] }[], o: { body: BodyMix; rate: number; f0: number; englishSpeech?: boolean; lang?: Lang }): SpokenPlan {
   const plan = planPhrases(phrases, { ...o, t0: 0 });
   const id = engine.schedule({ gestures: plan.gestures.map((g: Gesture) => ({ ...g, targets: { ...g.targets } })), segments: plan.segments, end: plan.end });
   current = { plan, offset: null, id, transcription: transcribe(phrases), words: wordSpans(phrases, plan) };
@@ -101,7 +101,7 @@ export function speakPhrases(phrases: { segments: Segment[]; intonation?: "state
  * resolves. Says nothing (null) if stopped meanwhile (the tab or the body changing) or asked to say
  * something else; a rebuild of the audio done meanwhile doesn't stop it.
  */
-export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; body: BodyMix; rate: number; f0: number }, ready?: () => Promise<void>): Promise<SpokenPlan | null> {
+export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; dialect?: DialectPreset; body: BodyMix; rate: number; f0: number }, ready?: () => Promise<void>): Promise<SpokenPlan | null> {
   const token = ++speakToken;
   await ready?.();
   if (token !== speakToken || !text.trim()) return null;
@@ -110,17 +110,19 @@ export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; bo
   else if (o.lang === "tr") phrases = turkishPhrases(text);
   else if (o.lang === "fi") phrases = finnishPhrases(text);
   else {
-    try {
-      await g2p.load();
-    } catch {
-      // dictionary unavailable: the letter-to-sound rules still work
+    if (o.lang !== "es") {
+      try {
+        await g2p.load();
+      } catch {
+        // dictionary unavailable: the letter-to-sound rules still work
+      }
     }
     // stopped or replaced while the dictionary loaded (the first time, a download)
     if (token !== speakToken) return null;
-    phrases = g2p.toPhrases(text);
+    phrases = g2p.toPhrases(text, o.lang ?? "en", o.dialect);
   }
   if (!phrases.length) return null;
-  return speakPhrases(phrases, { ...o, englishSpeech: o.ipa || (o.lang ?? "en") === "en" });
+  return speakPhrases(phrases, { ...o, englishSpeech: o.ipa || (o.lang ?? "en") === "en", lang: o.lang ?? "en" });
 }
 
 /** The player stops speech (Stop, the tab, the body): what is being said, and text still waiting. */
