@@ -21,17 +21,23 @@ interface SpeechState {
   text: string;
   /** the text is IPA */
   ipa: boolean;
+  /** Only applies to English text, never the IPA pad or songs. */
+  california: boolean;
+  /** A direct listening link opens Speak in English once, even over a saved song in another language. */
+  openInEnglish: boolean;
   rate: number;
   /** in the plugin: the lines a note says, and the next one */
   lines: string[];
   cursor: number;
-  edit: (e: { text?: string; ipa?: boolean; rate?: number }) => void;
+  edit: (e: { text?: string; ipa?: boolean; california?: boolean; rate?: number }) => void;
   setCursor: (i: number) => void;
 }
 
 export const useSpeech = create<SpeechState>((set) => ({
   text: "Hello. Can you hear me?",
   ipa: false,
+  california: false,
+  openInEnglish: false,
   rate: 1,
   lines: [],
   cursor: 0,
@@ -89,7 +95,10 @@ export function transcribe(phrases: { segments: Segment[]; intonation?: string }
 }
 
 export function speakPhrases(phrases: { segments: Segment[]; intonation?: "statement" | "question" | "flat"; pause?: number; words?: string[] }[], o: { body: BodyMix; rate: number; f0: number; englishSpeech?: boolean; lang?: Lang }): SpokenPlan {
-  const plan = planPhrases(phrases, { ...o, t0: 0 });
+  return playPlan(phrases, planPhrases(phrases, { ...o, t0: 0 }));
+}
+
+function playPlan(phrases: { segments: Segment[]; intonation?: string; words?: string[] }[], plan: Plan): SpokenPlan {
   const id = engine.schedule({ gestures: plan.gestures.map((g: Gesture) => ({ ...g, targets: { ...g.targets } })), segments: plan.segments, end: plan.end });
   current = { plan, offset: null, id, transcription: transcribe(phrases), words: wordSpans(phrases, plan) };
   for (const l of listeners) l(current);
@@ -103,7 +112,7 @@ export function speakPhrases(phrases: { segments: Segment[]; intonation?: "state
  * body changing) or asked to say something else; a rebuild of the audio done meanwhile doesn't
  * stop it.
  */
-export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; dialect?: DialectPreset; body: BodyMix; rate: number; f0: number }, ready?: () => Promise<void>): Promise<SpokenPlan | null> {
+export async function speakText(text: string, o: { ipa: boolean; california?: boolean; lang?: Lang; dialect?: DialectPreset; body: BodyMix; rate: number; f0: number }, ready?: () => Promise<void>): Promise<SpokenPlan | null> {
   const token = ++speakToken;
   await ready?.();
   if (token !== speakToken || !text.trim()) return null;
@@ -120,6 +129,11 @@ export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; di
     await Promise.all([lang === "en" || mandarin ? g2p.load().catch(() => {}) : null, mandarin && hasHan(text) ? zh.load().catch(() => {}) : null]);
     // stopped or replaced while the dictionaries loaded (the first time, a download)
     if (token !== speakToken) return null;
+    // California reads English text on its own; text with Mandarin in it keeps the mixed reader
+    if (o.california && lang === "en" && !mandarin) {
+      const [spoken, plan] = g2p.readCalifornia(text, { body: o.body, f0: o.f0, rate: o.rate, t0: 0 });
+      return spoken.length ? playPlan(spoken, plan) : null;
+    }
     phrases = readText(text, lang, o.dialect);
   }
   if (!phrases.length) return null;

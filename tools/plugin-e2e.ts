@@ -415,18 +415,36 @@ try {
   const slow = await planEnd();
   await page.getByRole("slider", { name: /rate/i }).first().press("End");
   await until("a faster rate replans the lines", async () => (await planEnd()) < slow);
+  const dialect = (name: string) => page.getByRole("radio", { name, exact: true });
+  const hasContact = () => page.evaluate(async () => {
+    const { plan } = await fetch("/speech/0").then((r) => r.json());
+    return plan.gestures.some((g: { targets: { contact?: number } }) => (g.targets.contact ?? 0) > 0);
+  });
+  check("a new plugin project starts on Original", (await dialect("Original").getAttribute("aria-checked")) === "true" && !(await hasContact()));
+  await dialect("California").click();
+  await until("California replans the voice in Rust", async () => (await state()).settings.speech.california && await hasContact());
+  check("the voice switch keeps the next line", (await nextLine()) === place);
   await page.getByRole("button", { name: "Text is IPA" }).click();
   await page.getByRole("textbox", { name: "IPA to speak" }).fill("ˈhɛloʊ");
+  check("IPA has no English voice selector", (await dialect("California").count()) === 0);
   await until("IPA is said as written", async () => (await page.locator(".say-line").count()) === 1 && (await state()).settings.speech.ipa === true);
   await page.getByRole("button", { name: "Text is IPA" }).click();
   await until("back to text", async () => (await state()).settings.speech.ipa === false);
+  await until("the text voice survives an IPA detour", async () => (await dialect("California").getAttribute("aria-checked")) === "true");
   await say.fill("Saved with the project.");
   await until("the text is in the project's state", async () => (await state()).settings.speech.text === "Saved with the project.");
   // restored projects bring their text
   const project = (await state()).settings;
+  const savedReading = JSON.stringify(project);
   project.speech = { text: "From a restored project.", ipa: false, rate: 1, startLine: 0 };
   await host("restore", JSON.stringify(project));
   await until("a restore brings its text", async () => (await say.inputValue()) === "From a restored project." && (await page.locator(".say-line").first().textContent()) === "From a restored project.");
+  await until("projects without a voice field restore Original", async () =>
+    (await dialect("Original").getAttribute("aria-checked")) === "true" && !(await hasContact()));
+  await host("restore", savedReading);
+  await until("the saved project restores the California reading in the editor and the voice", async () =>
+    (await say.inputValue()) === "Saved with the project." &&
+    (await dialect("California").getAttribute("aria-checked")) === "true" && await hasContact());
   await page.getByRole("radio", { name: new RegExp(`^${modeBefore}$`, "i") }).click();
   await until("and out of Speak again", async () => (await state()).settings.mode === modeBefore);
 

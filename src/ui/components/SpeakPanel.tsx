@@ -5,7 +5,7 @@ import { useSing } from "../singing.ts";
 import { speakText, speakPhrases, stopSpeaking, onPlan, currentPlan, spokenWordNow, speakingNow, useSpeech } from "../speech.ts";
 import { mouthWords } from "../mouthWords.ts";
 import { tokenizeIpa, type DialectPreset, type Lang } from "../../wasm/engine.ts";
-import { Menu, Slider } from "./Controls.tsx";
+import { Menu, Segmented, Slider } from "./Controls.tsx";
 import { Chip, Screen } from "./Screen.tsx";
 import { LangPick } from "./LangPick.tsx";
 import { ActionBar, PrimaryButton } from "./ActionBar.tsx";
@@ -18,7 +18,16 @@ import { engine } from "../../audio/AudioEngine.ts";
 import { inPlugin } from "../../audio/pluginBridge.ts";
 
 const EXAMPLES: Record<Lang, string[]> = {
-  en: ["Hello. Can you hear me?", "She sells sea shells by the sea shore.", "Every sound here is air moving through a throat.", "The quick brown fox jumps over the lazy dog."],
+  en: [
+    "We could grab coffee on the way home.",
+    "Wait, did you just say you got a new job?",
+    "I put the blue bag in the back of the van.",
+    "Hey, I thought you were coming over after work. Do you still want to go?",
+    "Hello. Can you hear me?",
+    "She sells sea shells by the sea shore.",
+    "Every sound here is air moving through a throat.",
+    "The quick brown fox jumps over the lazy dog.",
+  ],
   tr: ["Merhaba, nasılsın?", "Bugün hava çok güzel.", "Türkçe konuşabiliyor musun?", "Şu köşe yaz köşesi, şu köşe kış köşesi."],
   es: ["Hola. ¿Me oyes?", "El rápido zorro marrón salta sobre el perro perezoso.", "Cada sonido es aire que pasa por una garganta.", "En medio de la guerra, el país luchaba por mantener un caldo caliente."],
   fi: ["Hei, kuuletko minua?", "Revontulet leiskuvat talven yllä.", "Vesihiisi sihisi hississä.", "Yöllä Suomi soi hiljaa.", "Ärrän kierrän ympäri orren, ässän pistän taskuun."],
@@ -163,12 +172,14 @@ export function SpeakRight() {
   const f0 = useStore((s) => s.source.f0);
   const start = useStore((s) => s.start);
   // one language for Speak and Sing, kept with Sing's words
-  const lang = useSing((s) => s.lang);
+  const songLang = useSing((s) => s.lang);
   const setLang = useSing((s) => s.setLang);
   const dialect = useSing((s) => s.dialect);
   const setDialect = useSing((s) => s.setDialect);
+  const [preview, setPreview] = useState(() => useSpeech.getState().openInEnglish);
+  const lang = preview ? "en" : songLang;
   // kept in a store, so the plugin saves them with the project and reads them on the audio thread
-  const { text, ipa, rate, edit } = useSpeech();
+  const { text, ipa, california, rate, edit } = useSpeech();
   const setText = (v: string) => edit({ text: v });
   const setIpa = (v: boolean) => edit({ ipa: v });
   const setRate = (v: number) => edit({ rate: v });
@@ -180,7 +191,12 @@ export function SpeakRight() {
   // in the browser each visit starts afresh, on the first example of the words' language (the
   // plugin's box is the project's, so it stays)
   useEffect(() => {
-    if (!inPlugin) edit({ text: EXAMPLES[lang][0], ipa: false, rate: 1 });
+    if (!inPlugin) {
+      // Returning from Sing must honour the player's language even when
+      // the page was opened with the California shortcut.
+      if (preview) useSpeech.setState({ openInEnglish: false });
+      edit({ text: EXAMPLES[lang][0], ipa: false, rate: 1 });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // in IPA mode: the symbols in the box that the voice will not say, updated as the text changes
@@ -190,7 +206,7 @@ export function SpeakRight() {
     // the plugin says the next line, as a note would
     if (inPlugin) return engine.pluginSpeak();
     setBusy(true);
-    await speakText(text, { ipa, lang, dialect, body, rate, f0 }, async () => {
+    await speakText(text, { ipa, california, lang, dialect, body, rate, f0 }, async () => {
       await start();
       // the audio didn't start (the error shows on the bar): speaking would only light Stop
       if (!useStore.getState().started) throw new Error("no audio");
@@ -213,6 +229,7 @@ export function SpeakRight() {
   const pickLang = (l: Lang) => {
     if (l === lang && !ipa) return;
     if (l !== lang && EXAMPLES[lang].includes(text)) setText(EXAMPLES[l][0]);
+    setPreview(false);
     setLang(l);
     setIpa(false);
   };
@@ -243,6 +260,14 @@ export function SpeakRight() {
       <Screen className="s-say" label="What to say">
         <div className={`say${inPlugin ? " say-lined" : ""}`}>
           <div className="say-row">
+            {!ipa && lang === "en" && (
+              <Segmented
+                label="English voice"
+                value={california ? "california" : "original"}
+                options={[{ value: "california", label: "California" }, { value: "original", label: "Original" }]}
+                onChange={(v) => edit({ california: v === "california" })}
+              />
+            )}
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}

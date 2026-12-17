@@ -681,6 +681,41 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
   await page.close();
 }
 
+// The listening link overrides the language only on first open. It used to
+// force English every time the user returned from Sing, even after picking TR.
+{
+  const page = await browser.newPage();
+  await page.addInitScript(() => {
+    localStorage.setItem("chimera-sing", JSON.stringify({ lang: "fi", lyrics: "Tässä on minun lauluni." }));
+  });
+  const link = new URL(url);
+  link.searchParams.set("voice", "california");
+  await page.goto(link.href, { waitUntil: "networkidle" });
+  const box = page.getByLabel("Text to speak");
+  const radio = (name: string) => page.getByRole("radio", { name, exact: true });
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-sing")!));
+  if (saved.lang !== "fi" || saved.lyrics !== "Tässä on minun lauluni.") errors.push("[speech] listening changed the saved song");
+  if (await box.getAttribute("lang") !== "en" || await radio("California").getAttribute("aria-checked") !== "true")
+    errors.push("[speech] the listening link missed California English");
+  await box.fill("My bag is in the van.");
+  const speak = page.getByRole("button", { name: "Speak", exact: true });
+  for (const dialect of ["California", "Original"]) {
+    await radio(dialect).click();
+    await speak.click();
+    await page.getByRole("button", { name: "Stop", exact: true }).first().waitFor();
+    const ipa = await page.locator(".transcription").textContent();
+    if (!ipa || (ipa.includes("æ̠") && ipa.includes("æ̝")) !== (dialect === "California"))
+      errors.push(`[speech] ${dialect} read bag and van as ${ipa}`);
+    await speak.waitFor();
+  }
+  await page.locator(".right-speak").getByRole("button", { name: "Turkish" }).click();
+  await radio("Sing").click();
+  await radio("Speak").click();
+  if (await box.getAttribute("lang") !== "tr" || await radio("California").count())
+    errors.push("[speech] returning to Speak overrode Turkish");
+  await page.close();
+}
+
 /**
  * Play before any audio (upstream issue 89): grabbing the tongue starts the audio and breathes, and
  * the engine keeps the tongue in the mouth. Since 704ed2c took away the start overlay over the face,

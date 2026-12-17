@@ -12,7 +12,7 @@ const ROWS: { name: string; keys: string[]; color: string }[] = [
   { name: "Tongue tip", keys: ["ttX", "ttY", "ttCurl", "lateral"], color: V.green },
   { name: "Tongue body", keys: ["tbX", "tbY", "root"], color: V.green },
   { name: "Soft palate", keys: ["velum"], color: V.white },
-  { name: "Glottis", keys: ["abduction", "closure"], color: V.amber },
+  { name: "Glottis", keys: ["abduction", "closure", "contact", "creak", "aspiration"], color: V.amber },
 ];
 
 /**
@@ -21,6 +21,9 @@ const ROWS: { name: string; keys: string[]; color: string }[] = [
  */
 const NAME: LabelOpts = { size: LABEL_MIN, weight: "m", ls: 0.14 };
 const GESTURE: LabelOpts = { size: LABEL_MIN, weight: "m", align: "center", ls: 0.08 };
+const HZ: LabelOpts = { size: LABEL_MIN, color: core(V.amber), weight: "m", ls: 0.1 };
+const PHONE: LabelOpts = { size: 12, align: "center", ls: 0 };
+const CLOCK: LabelOpts = { size: LABEL_MIN, color: mix(V.white, "#000000", 0.2), ls: 0.12 };
 
 function rowOf(g: Gesture): number {
   const keys = Object.keys(g.targets);
@@ -63,14 +66,23 @@ export function ScoreView() {
     }
     const plan = sp.plan;
     const T0 = -0.05, T1 = plan.end + 0.15;
-    const X = (t: number) => left + ((t - T0) / (T1 - T0)) * (right - left);
-    const now = planNow(sp);
     const f0s: { t: number; f: number }[] = [];
     for (const g of plan.gestures) {
-      if (g.targets.f0 !== undefined) {
-        f0s.push({ t: (g.t0 + g.t1) / 2, f: g.targets.f0 });
-        continue;
-      }
+      if (g.targets.f0 !== undefined) f0s.push({ t: (g.t0 + g.t1) / 2, f: g.targets.f0 });
+    }
+    f0s.sort((a, b) => a.t - b.t);
+    // A late rise can end at the last syllable. Leave its frequency on the canvas,
+    // keeping the same time scale for every row, the segments and the playhead.
+    const end = f0s.at(-1);
+    const hz = end ? `${Math.round(end.f)} HZ` : "";
+    let scale = (right - left) / (T1 - T0);
+    if (end && end.t > T0) scale = Math.min(scale, (w - left - 12 - labelWidth(ctx, hz, HZ)) / (end.t - T0));
+    const X = (t: number) => left + (t - T0) * scale;
+    const now = planNow(sp);
+    const lastLabel = ROWS.map(() => left);
+    const labels: { text: string; x: number; y: number; color: string }[] = [];
+    for (const g of plan.gestures) {
+      if (g.targets.f0 !== undefined) continue;
       const r = rowOf(g);
       if (r < 0) continue;
       const yb = top + rowH * (r + 1) - 3, yt = top + rowH * r + 7;
@@ -85,30 +97,36 @@ export function ScoreView() {
       p.lineTo(x1, yb);
       beam(ctx, p, ROWS[r].color, act > 0.05 ? 1.5 : 1.1, { alpha: act > 0.05 ? 0.6 + 0.4 * act : isVowel ? 0.42 : 0.75, hot: act > 0.5 });
       const lbl = g.label === "aspiration" || g.label === "voiceless" ? "OPEN" : g.label === "velum" ? "LOWERED" : g.label;
-      // only inside its own trapezoid (a wider label ran over the sides and its neighbours)
-      if (lbl && labelWidth(ctx, lbl, GESTURE) <= x1 - x0 - 6) {
-        label(ctx, lbl, (xa + xb) / 2, yb - 4, { ...GESTURE, color: isVowel && act < 0.05 ? mix(core(ROWS[r].color), "#000000", 0.25) : core(ROWS[r].color) });
-      }
+      // Gestures can overlap and their ramps need not be symmetric. Reserve the actual
+      // label on its row, then draw it above the lines of the neighbouring gestures.
+      if (!lbl || x1 <= lastLabel[r] + 6) continue;
+      const x = (xa + xb) / 2, half = labelWidth(ctx, lbl, GESTURE) / 2;
+      if (x - half < Math.max(x0, lastLabel[r]) + 3 || x + half > Math.min(x1, right) - 3) continue;
+      lastLabel[r] = x + half;
+      const color = core(ROWS[r].color);
+      labels.push({ text: lbl, x, y: yb - 4, color: isVowel && act < 0.05 ? mix(color, "#000000", 0.25) : color });
     }
+    for (const l of labels) label(ctx, l.text, l.x, l.y, { ...GESTURE, color: l.color });
     // the pitch contour
     if (f0s.length) {
-      f0s.sort((a, b) => a.t - b.t);
       const fmin = Math.min(...f0s.map((q) => q.f)) * 0.92, fmax = Math.max(...f0s.map((q) => q.f)) * 1.08;
       const yb = top + rowH * (ROWS.length + 1) - 4, ya = top + rowH * ROWS.length + 6;
       const pts: Pt[] = f0s.map((q) => [X(q.t), yb - ((q.f - fmin) / Math.max(1, fmax - fmin)) * (yb - ya)]);
       beamPts(ctx, pts, V.amber, 1.3);
       const lastP = pts[pts.length - 1];
-      label(ctx, `${Math.round(f0s[f0s.length - 1].f)} HZ`, lastP[0] + 6, lastP[1] + 3, { size: LABEL_MIN, color: core(V.amber), weight: "m", ls: 0.1 });
+      label(ctx, hz, lastP[0] + 6, lastP[1] + 3, HZ);
     }
     // segments along the bottom
-    let lastRight = -Infinity;
+    let lastRight = left - 10;
     for (const s of plan.segments) {
       const x = X((s.t0 + s.t1) / 2);
-      if (x - 6 < lastRight) continue;
-      lastRight = x + 6;
+      if (x < lastRight + 4) continue;
+      const half = labelWidth(ctx, s.ipa, PHONE) / 2;
+      if (x - half < lastRight + 4 || x + half > w - 4) continue;
+      lastRight = x + half;
       const on = now >= s.t0 && now < s.t1;
       seg(ctx, X(s.t0), bottom + 2, X(s.t0), bottom + 6, V.blueDim, 1);
-      label(ctx, s.ipa, x, h - 8, { size: 12, color: on ? V.white : TEXT.primary, align: "center", ls: 0 });
+      label(ctx, s.ipa, x, h - 8, { ...PHONE, color: on ? V.white : TEXT.primary });
     }
     // playhead
     if (now >= T0 && now <= T1) {
@@ -120,7 +138,9 @@ export function ScoreView() {
       tri.lineTo(x, top - 3);
       tri.closePath();
       beam(ctx, tri, V.white, 1.1);
-      label(ctx, `${Math.max(0, now).toFixed(2)} S`, x + 8, top - 4, { size: LABEL_MIN, color: mix(V.white, "#000000", 0.2), ls: 0.12 });
+      const time = `${Math.max(0, now).toFixed(2)} S`;
+      const flip = x + 8 + labelWidth(ctx, time, CLOCK) > w - 4;
+      label(ctx, time, x + (flip ? -8 : 8), top - 4, { ...CLOCK, align: flip ? "right" : "left" });
     }
   });
   return <canvas ref={ref} className="score-canvas" aria-label="Gestural score of the current utterance: which articulator moves, when, and how they overlap" role="img" />;

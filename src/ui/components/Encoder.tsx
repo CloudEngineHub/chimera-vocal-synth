@@ -124,15 +124,15 @@ export function Encoder(props: EncoderSpec & { slot: number }) {
  * Everything an encoder can show, as hidden copies stacked under its readout so the readout is
  * always as wide as the widest: turning the dial never moves the unit or wraps it under the value
  * ("0" turned to "+1" once dropped "semitones" to a second line and the screen under it jumped).
- * The range is sampled (a unit can change along it: Pitch's note name, Soft palate's "Shut"), and
- * digits are written as 0, the widest in Hershey, which has no tabular figures.
+ * Sample the range because the unit can change, as with Pitch's note name and Soft palate's "Shut".
+ * Hershey Medium's 1 is slightly wider than its 0. Reserve that width even for a zero.
  */
 function readoutRoom(format: EncoderSpec["format"], at: (pos: number) => number) {
   const values = new Set<string>(), units = new Set<string>();
   for (let i = 0; i <= 96; i++) {
     const f = format(at(i / 96));
-    values.add(f.value.replace(/\d/g, "0"));
-    if (f.unit) units.add(f.unit.replace(/\d/g, "0"));
+    values.add(f.value.replace(/\d/g, "1"));
+    if (f.unit) units.add(f.unit.replace(/\d/g, "1"));
   }
   return { values: [...values], units: [...units] };
 }
