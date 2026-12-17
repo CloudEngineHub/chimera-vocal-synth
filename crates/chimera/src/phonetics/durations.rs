@@ -11,6 +11,10 @@ use super::inventory::Manner;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Floor (ms) for an English unstressed vowel between a voiceless stop or affricate and
+/// the next stop or affricate. The release and early closure both cut into the nucleus.
+const BETWEEN_STOPS_MIN_MS: f64 = 100.0;
+
 /// Klatt's inherent / minimum durations (ms).
 fn table(ipa: &str) -> Option<(f64, f64)> {
     Some(match ipa {
@@ -21,8 +25,10 @@ fn table(ipa: &str) -> Option<(f64, f64)> {
         "eɪ" => (190.0, 70.0),
         "ɛ" => (150.0, 70.0),
         "æ" => (230.0, 80.0),
+        // Finnish open front ä (vowel_data.rs): as long as æ
+        "æ̞" => (230.0, 80.0),
         "a" => (230.0, 80.0),
-        "ɑ" => (240.0, 100.0),
+        "ɑ" | "ɑ̠" => (240.0, 100.0),
         "ɒ" => (240.0, 100.0),
         "ɔ" => (240.0, 100.0),
         "o" => (220.0, 80.0),
@@ -32,8 +38,8 @@ fn table(ipa: &str) -> Option<(f64, f64)> {
         "ʊ̠" => (160.0, 60.0),
         "aʊ̠" => (240.0, 100.0),
         "u" => (210.0, 70.0),
-        // Mandarin's back u (vowel_data.rs): as long as u
-        "u̠" => (210.0, 70.0),
+        // Mandarin's back u and Finnish's close back u (vowel_data.rs): as long as u
+        "u̠" | "u̝" => (210.0, 70.0),
         "ʌ" => (140.0, 60.0),
         "ə" => (120.0, 60.0),
         "ɚ" => (180.0, 80.0),
@@ -48,9 +54,11 @@ fn table(ipa: &str) -> Option<(f64, f64)> {
         "y" => (155.0, 55.0),
         "ø" => (190.0, 70.0),
         "ɯ" => (135.0, 40.0),
+        // Finnish diphthongs (shared duration before `plan_timed` splits them 55/45 in speech)
+        "ie" | "ʊɔ" | "yœ" | "ɑ̠i" | "ɑ̠u̝" | "oi" | "ou̝" | "æ̞i" | "œi" | "u̝i" | "yi" | "æ̞y" | "œy" | "eu̝" | "iu̝" | "ey" | "iy" => (230.0, 120.0),
         // consonants
         "p" => (85.0, 50.0),
-        "t" => (75.0, 50.0),
+        "t" | "t̪" => (75.0, 50.0),
         "k" => (80.0, 60.0),
         "b" => (85.0, 60.0),
         "d" => (75.0, 50.0),
@@ -73,6 +81,7 @@ fn table(ipa: &str) -> Option<(f64, f64)> {
         "n" => (60.0, 50.0),
         "ŋ" => (95.0, 45.0),
         "l" => (80.0, 40.0),
+        "l̪" => (80.0, 45.0),
         "ɫ" => (80.0, 40.0),
         "ɹ" => (80.0, 30.0),
         "w" => (80.0, 60.0),
@@ -105,6 +114,10 @@ pub struct SegInfo {
 
 /// Durations (s) for one phrase of segments (explicit `dur` values are kept).
 pub fn klatt_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo) -> Vec<f64> {
+    speech_durations(segs, info, false)
+}
+
+pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo, english_speech: bool) -> Vec<f64> {
     let n = segs.len();
     let inf: Vec<SegInfo> = segs.iter().map(info).collect();
     // words: index ranges split after wordEnd
@@ -117,9 +130,13 @@ pub fn klatt_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo) -> 
         word[i] = word_start.len() - 1;
     }
     let mut vowels_in_word: BTreeMap<usize, usize> = BTreeMap::new();
+    // each word's last vowel: a vowel before it isn't the word's final syllable (found once, not by
+    // scanning to the word's end from every vowel, which made one long word quadratic, #244)
+    let mut last_vowel_in_word = vec![usize::MAX; word_start.len()];
     for i in 0..n {
         if inf[i].vowel {
             *vowels_in_word.entry(word[i]).or_insert(0) += 1;
+            last_vowel_in_word[word[i]] = i;
         }
     }
     let mut last_vowel: isize = -1;
@@ -142,14 +159,7 @@ pub fn klatt_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo) -> 
             if inf[i].vowel {
                 let stress = s.stress.unwrap_or(0);
                 let final_syl = i as isize == last_vowel;
-                let mut word_final_syl = true;
-                let mut k = i + 1;
-                while k < n && word[k] == word[i] {
-                    if inf[k].vowel {
-                        word_final_syl = false;
-                    }
-                    k += 1;
-                }
+                let word_final_syl = last_vowel_in_word[word[i]] == i;
                 if final_syl {
                     p *= 1.4; // clause-final lengthening
                 } else {
@@ -191,6 +201,14 @@ pub fn klatt_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo) -> 
                 let pv = if i > 0 { Some(inf[i - 1]) } else { None };
                 if stress > 0 && pv.is_some_and(|pv| pv.manner == Some(Manner::Stop) && pv.voiced != Some(true)) {
                     d += 20.0;
+                }
+                // Leave a short English nucleus room to voice between the preceding release
+                // and the early closure of the next stop.
+                if english_speech && stress == 0
+                    && pv.is_some_and(|pv| matches!(pv.manner, Some(Manner::Stop | Manner::Affricate)) && pv.voiced != Some(true))
+                    && inf.get(i + 1).is_some_and(|nx| matches!(nx.manner, Some(Manner::Stop | Manner::Affricate)))
+                {
+                    d = d.max(BETWEEN_STOPS_MIN_MS);
                 }
                 return d / 1000.0;
             }

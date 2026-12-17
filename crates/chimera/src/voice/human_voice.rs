@@ -50,6 +50,9 @@ fn default_brightness() -> f64 {
 /// its 0.8 (hill-climb log, experiment 30).
 pub const DEFAULT_SOURCE: VoiceSource = VoiceSource { f0: 110.0, glide: 0.06, pressure: 7.2, breathiness: 0.15, tension: 0.5, fry: 0.0, roughness: 0.1, vibrato_depth: 0.0, vibrato_rate: 6.0, drift: 5.0, voiced: true, brightness: 0.25 };
 
+/// Default (and minimum) pitch glide time constant while a score controls pitch (s).
+pub const SCORE_GLIDE: f64 = 0.03;
+
 /// Vocal effort from the lung pressure (cmH₂O). The folds read 0.8 less than the lungs while the
 /// lungs' port took its share, so `(lungs − 3)/10` was this law on the same folds' pressure. The port's fix
 /// moves neither the folds' pressure nor their effort (hill-climb log, experiment 32).
@@ -254,6 +257,13 @@ pub struct HumanVoice {
     pub max_penetration: f64,
     /// pitch bend (ratio), on top of whatever sets the pitch
     pub bend: f64,
+    /// smoothed pitch bend ratio
+    pub(crate) bend_sm: f64,
+    /// pitch glide time constant while a score controls pitch (s), floored at [`SCORE_GLIDE`]
+    pub score_glide: f64,
+    /// optional pitch-bend glide time constant override (s); `None` uses [`SCORE_GLIDE`] while a
+    /// score controls pitch and `source.glide` otherwise
+    pub bend_glide: Option<f64>,
 }
 
 /// How many times the airway is oversampled at this output rate: the smallest factor that puts
@@ -319,6 +329,9 @@ impl HumanVoice {
             lim_release: exp(-1.0 / (0.2 * fs_out)),
             max_penetration: 0.1,
             bend: 1.0,
+            bend_sm: 1.0,
+            score_glide: SCORE_GLIDE,
+            bend_glide: None,
         };
         let x = v.artic.x;
         v.airway.apply(&x, 0.0);
@@ -382,8 +395,12 @@ impl HumanVoice {
         // the pulse's peak area is the vibrating fold's length by how far its edge swings
         let body = self.airway.body;
         g.amplitude = 0.17 * body.fold_length * body.scale * (if s.voiced { 1.0 } else { 0.0 });
-        g.abduction = (if s.voiced { 0.1 * s.breathiness * s.breathiness } else { 0.2 + 0.1 * s.breathiness }) * k2;
-        self.base_abduction = g.abduction;
+        // A source change in the middle of a scored note keeps what the score has put on the
+        // abduction, the vibrato and the effort (the control step sets them again): dropping them
+        // until that step made a stream of changes (aftertouch) crackle.
+        let scored = g.abduction - self.base_abduction;
+        self.base_abduction = (if s.voiced { 0.1 * s.breathiness * s.breathiness } else { 0.2 + 0.1 * s.breathiness }) * k2;
+        g.abduction = self.base_abduction + scored;
         self.base_closure = 0.0;
         // Most voices, women's and trained singers' included, leave a small posterior gap between
         // the arytenoids through the closed phase (Södersten & Lindestad 1990). It leaks a little
@@ -409,10 +426,14 @@ impl HumanVoice {
         g.jitter = 0.0021 + 0.0245 * s.roughness;
         g.shimmer = 0.02 + 0.22 * s.roughness;
         g.diplophonia = if s.roughness > 0.5 { (s.roughness - 0.5) * 1.4 } else { 0.0 };
-        g.vibrato_depth = s.vibrato_depth;
         g.vibrato_rate = s.vibrato_rate;
         g.drift = s.drift;
-        g.effort = effort_at(s.pressure);
+        // while a score runs, the control step sets these: the score's vibrato, and the effort from
+        // the breath the gate lets through
+        if self.score.size() == 0 {
+            g.vibrato_depth = s.vibrato_depth;
+            g.effort = effort_at(s.pressure);
+        }
     }
 
     /// Render `out.len()` output samples.
@@ -585,10 +606,20 @@ impl HumanVoice {
         // vocal effort follows the pressure actually applied: a harder breath (a louder sung note)
         // gives wider, sharper-closing pulses, as in real phonation, not just more flow
         self.glottis.params.effort = effort_at(self.source.pressure * self.gate);
-        // pitch glide
-        let g = js_max(0.002, if self.score_f0.is_some() { 0.03 } else { self.source.glide });
-        self.f0 *= pow(f0_target * self.bend / self.f0, 1.0 - exp(-dt / g));
-        self.glottis.params.f0 = self.f0;
+        // pitch glide: scored note pitch uses score_glide (floored at 30 ms) while unscored pitch
+        // follows source.glide; pitch bend uses bend_glide if set, else 30 ms when scored and
+        // source.glide otherwise
+        let g = if self.score_f0.is_some() { js_max(SCORE_GLIDE, self.score_glide) } else { js_max(0.002, self.source.glide) };
+        self.f0 *= pow(f0_target / self.f0, 1.0 - exp(-dt / g));
+        let gb = match self.bend_glide {
+            Some(b) => js_max(0.002, b),
+            None if self.score_f0.is_some() => SCORE_GLIDE,
+            None => js_max(0.002, self.source.glide),
+        };
+        if self.bend != 1.0 || self.bend_sm != 1.0 {
+            self.bend_sm *= pow(self.bend / self.bend_sm, 1.0 - exp(-dt / gb));
+        }
+        self.glottis.params.f0 = self.f0 * self.bend_sm;
         // smoothed mean flow per tract node (for particle speeds)
         let a = 1.0 - exp(-dt / 0.03);
         let n_ph = self.airway.n_ph;

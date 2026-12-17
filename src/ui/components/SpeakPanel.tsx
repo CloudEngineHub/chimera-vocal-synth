@@ -20,6 +20,7 @@ import { inPlugin } from "../../audio/pluginBridge.ts";
 const EXAMPLES: Record<Lang, string[]> = {
   en: ["Hello. Can you hear me?", "She sells sea shells by the sea shore.", "Every sound here is air moving through a throat.", "The quick brown fox jumps over the lazy dog."],
   tr: ["Merhaba, nasılsın?", "Bugün hava çok güzel.", "Türkçe konuşabiliyor musun?", "Şu köşe yaz köşesi, şu köşe kış köşesi."],
+  fi: ["Hei, kuuletko minua?", "Revontulet leiskuvat talven yllä.", "Vesihiisi sihisi hississä.", "Yöllä Suomi soi hiljaa.", "Ärrän kierrän ympäri orren, ässän pistän taskuun."],
 };
 
 // IPA pulmonic consonant chart (rows = manner, columns = place); empty cells are null
@@ -186,14 +187,16 @@ export function SpeakRight() {
     // the plugin says the next line, as a note would
     if (inPlugin) return engine.pluginSpeak();
     setBusy(true);
-    try {
+    await speakText(text, { ipa, lang, body, rate, f0 }, async () => {
       await start();
       // the audio didn't start (the error shows on the bar): speaking would only light Stop
-      if (!useStore.getState().started) return;
-      await speakText(text, { ipa, lang, body, rate, f0 });
-    } finally {
-      setBusy(false);
-    }
+      if (!useStore.getState().started) throw new Error("no audio");
+    })
+      // a failed start shows on the bar; anything after it is a bug, and stays in the console
+      .catch((e) => {
+        if (useStore.getState().started) console.error(e);
+      })
+      .finally(() => setBusy(false));
   };
   const pad = async (c: string) => {
     if (inPlugin) return engine.pluginSayIpa(`ˈ${vowel}${c}${vowel}`);
