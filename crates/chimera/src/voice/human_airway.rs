@@ -4,10 +4,10 @@
 //! Applies HumanArtic configurations (geometry → area function → tube targets) and manages
 //! the turbulence noise sources at constrictions and the teeth.
 
-use crate::airway::network::{AirwayNetwork, Area, NoiseSpec, PortSpec, Tube, TubeSpec};
+use crate::airway::network::{AirwayNetwork, Area, EndWall, Entrance, NoiseSpec, PortSpec, Tube, TubeSpec, WallRelaxation};
 use crate::anatomy::human::{HumanArtic, HumanBody, HumanFrame, HumanVocalTract};
 use crate::math::{PI, exp, js_max, js_min, js_round, smoothstep as smooth, sqrt};
-use crate::physics::{C_SOUND, CM_H2O, RHO, WALL_NASAL, WALL_SOFT, WALL_TRACHEA};
+use crate::physics::{C_SOUND, CM_H2O, RHO, WALL_NASAL, WALL_SOFT, WALL_TRACHEA, WallParams};
 
 /// The teeth source's band tops out at f = St·u/δ, the jet's speed and eddy size where it meets the
 /// teeth. St is of order 1 for a near-circular jet such as /s/ or /ʃ/ (Krane 2005, JASA 118, eq. 13),
@@ -44,6 +44,7 @@ pub struct NoiseGains {
 #[derive(Clone, Debug)]
 pub struct HumanAirway {
     pub net: AirwayNetwork,
+    pub(super) speaking_walls: WallRelaxation,
     pub tract: HumanVocalTract,
     pub body: HumanBody,
     pub trachea: Tube,
@@ -79,6 +80,7 @@ pub struct HumanAirway {
     pub dx_stable: f64,
     /// noise gains (tunable)
     pub noise_gain: NoiseGains,
+    pub(crate) aspiration: f64,
     /// max area change rate (cm²/s, body-scaled): a physiological guard against geometric jumps
     pub max_area_rate: f64,
     /// additional rate per cm² of current area (1/s)
@@ -165,8 +167,15 @@ impl HumanAirway {
         let rad_lips = net.add_radiation(oral.last_node());
         let rad_nose = net.add_radiation(nasal.last_node());
         net.finalize();
+        // Let the mouth and throat yield under sustained pressure
+        // between closures, e.g. NG → B in “young boy”. With 8 cm H₂O
+        // the displacement settles at 1.3 mm instead of 0.26 mm.
+        // Keep the rapid response for acoustic oscillations.
+        let delta = WALL_SOFT.stiffness - 6.0e4;
+        let speaking_walls = WallRelaxation::new(fs, pharynx.first_node(), oral.last_node(), delta, 0.0045);
         HumanAirway {
             net,
+            speaking_walls,
             tract,
             body,
             trachea,
@@ -192,6 +201,7 @@ impl HumanAirway {
             ph_len: 8.8,
             or_len: 8.3,
             dx_stable: (C_SOUND / fs) / 0.97,
+            aspiration: 0.0,
             noise_gain: NoiseGains { glottis: 3.2e-6, constriction: 1.364e-6, teeth: 3.0e-6 },
             max_area_rate: 45.0,
             area_rate_gain: 40.0,
@@ -211,6 +221,38 @@ impl HumanAirway {
     #[inline]
     pub fn branch_of(&self, t: Tube, i: isize) -> usize {
         t.branch(i.clamp(0, t.n as isize - 2) as usize)
+    }
+
+    pub(super) fn fossa_end(&self) -> EndWall {
+        // The piriform recesses taper to blind ends (Dang & Honda,
+        // 1997). The tube perimeter accounts only for the sides.
+        // Approximate the two sloping ends by a single moving surface
+        // projected onto the axis, inside the 0.90 cm² combined bore.
+        // Estimate a mobile layer at 1 g/cm³, E ≈ 8 kPa. Its effective
+        // mass is ρh per area and its restoring pressure is E·y/h.
+        let k = self.body.scale;
+        let depth = 0.057 * k;
+        EndWall {
+            node: self.fossa.last_node(),
+            area: 0.68 * k * k,
+            wall: WallParams { mass: depth, resistance: 150., stiffness: 8.0e4 / depth },
+        }
+    }
+
+    pub(super) fn speaking_entrance(&self) -> Entrance {
+        // Just above the glottis the air in the middle moves much
+        // faster than the air at the sides of the ventricle. For a
+        // narrow glottal slit, local potential flow in 24 Dresden
+        // vowel shapes gave a median kinetic area of ~35% of the
+        // volume area. Use a fixed speaking aperture estimate, so
+        // fold motion doesn't pump this mass at each closure.
+        let k = self.body.scale;
+        Entrance {
+            tube: self.pharynx,
+            // First 30% of epilarynx_area, before the ventricular folds.
+            length: 0.72 * k * self.body.pharynx,
+            excess: (1.0 / 0.35 - 1.0) / (1.3 * k * k),
+        }
     }
 
     /// Geometry → targets for the next block. `dt > 0` enables slew limiting.
@@ -334,7 +376,22 @@ impl HumanAirway {
         let mut list = core::mem::take(&mut self.noise_list);
         list.clear();
         // aspiration: jet from the glottis hits the epilarynx/ventricular region
-        list.push(NoiseSpec::new(self.glottis_port, self.branch_of(self.pharynx, 1), self.branch_of(self.trachea, self.trachea.n as isize - 2), g.glottis).band(3500.0, 300.0));
+        // The /h/ jet acts over the entrance to the pharynx. Put its centre
+        // ~1.5 cm past the glottis (Birkholz, ISSP 2014). A single injection
+        // over-excited short wavelengths by 20 dB in /h/ before front vowels.
+        let spread = self.aspiration;
+        if spread > 0.0 {
+            let length = 3.0 * self.body.scale;
+            let n = (js_round(length * self.n_ph as f64 / self.ph_len) as usize).clamp(2, self.n_ph - 1);
+            self.net.aspiration = (self.pharynx.branch(0), n, spread);
+        } else {
+            self.net.aspiration = (0, 0, 0.0);
+        }
+        // The two poles and gain fitted to the *source* on the training
+        // readings: less hiss above 3 kHz and more pressure below 800 Hz.
+        let gain = g.glottis * (1.0 + 3.22 * spread);
+        let src = NoiseSpec::new(self.glottis_port, self.branch_of(self.pharynx, 1), self.branch_of(self.trachea, self.trachea.n as isize - 2), gain);
+        list.push(src.band(3500.0 - 2300.0 * spread, 300.0 - 150.0 * spread));
         // narrowest open point in pharynx+oral (global position index p over concatenated tubes)
         let (n_ph, n_or) = (self.n_ph, self.n_or);
         let mut min_a = f64::INFINITY;

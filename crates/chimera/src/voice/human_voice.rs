@@ -8,7 +8,7 @@ use crate::anatomy::geom::Vec2;
 use crate::anatomy::human::{ArticKey, ArticPatch, BODY_MALE, HumanBody, N_ARTIC};
 use crate::control::articulators::ArticulatorBank;
 use crate::control::score::{Blended, ControlKey, Gesture, GestureScore, Label, N_CONTROL};
-use crate::math::{PI, clamp, exp, js_max, js_min, js_sign, js_trunc_i32, pow, sqrt, tanh};
+use crate::math::{PI, clamp, exp, js_max, js_min, js_sign, js_trunc_i32, pow, smoothstep, sqrt, tanh};
 use crate::physics::CM_H2O;
 use serde::{Deserialize, Serialize};
 
@@ -224,6 +224,8 @@ pub struct HumanVoice {
     p_lung_step: f64,
     /// the lung port's flow below its corner (cm³/s)
     lung_flow: f64,
+    /// Pressure just behind the faucial arches, summed over one control frame.
+    pharynx_pressure_sum: f64,
     f0: f64,
     pub output_gain: f64,
     dc_x: f64,
@@ -281,6 +283,12 @@ impl HumanVoice {
         let m = oversample;
         let fs = fs_out * m as f64;
         let airway = HumanAirway::new(fs, body);
+        // A 64-frame step on a 16 kHz headset leaves 4 ms between
+        // updates. The tip can bounce off the palate on alternate
+        // steps in a tap or a fast /nl/. Keep motion and airway
+        // updates within 2 ms on supported devices, still dividing
+        // the 64-frame expression and 128-frame sequencer blocks.
+        let control_frames = if fs_out < 16_000.0 { 16 } else if fs_out < 32_000.0 { 32 } else { 64 };
         let n_tract = airway.n_ph + airway.n_or;
         let mut v = HumanVoice {
             fs_out,
@@ -291,7 +299,7 @@ impl HumanVoice {
             artic: ArticulatorBank::new(),
             source: DEFAULT_SOURCE,
             dec: Decimator::new(m),
-            ctrl_every: 64 * m,
+            ctrl_every: control_frames * m,
             ctrl_counter: 0,
             gate: 0.0,
             gate_target: 0.0,
@@ -300,6 +308,7 @@ impl HumanVoice {
             p_lung_now: 0.0,
             p_lung_step: 0.0,
             lung_flow: 0.0,
+            pharynx_pressure_sum: 0.0,
             f0: DEFAULT_SOURCE.f0,
             output_gain: 5.5e-7,
             dc_x: 0.0,
@@ -347,6 +356,11 @@ impl HumanVoice {
         } else {
             0.875 + 0.125 * (sc - 0.9) / 0.1
         };
+        // Modal pitch varies roughly inversely with fold length in
+        // the adult bodies. Limit the reference pitch to 260 Hz in
+        // shorter folds. This is independent of the user's tuning.
+        v.glottis.modal_period = js_max(0.455, v.airway.body.fold_length) / 118.0;
+        v.glottis.short_adult = v.airway.body.short_adult();
         v.apply_source();
         v
     }
@@ -389,8 +403,16 @@ impl HumanVoice {
     }
 
     fn apply_source(&mut self) {
-        let s = self.source;
+        let mut s = self.source;
         let g = &mut self.glottis.params;
+        // A small gap at the back goes with progressive contact. The underlying
+        // performer stays editable even mid-phrase and is restored on release.
+        let c = g.contact;
+        let r = g.creak;
+        self.airway.net.slit_contact = c;
+        if c > 0.0 || r > 0.0 {
+            s.roughness += (1.0 - s.roughness) * 0.055 * c;
+        }
         let k2 = self.airway.body.scale * self.airway.body.scale;
         // the pulse's peak area is the vibrating fold's length by how far its edge swings
         let body = self.airway.body;
@@ -428,6 +450,33 @@ impl HumanVoice {
         g.diplophonia = if s.roughness > 0.5 { (s.roughness - 0.5) * 1.4 } else { 0.0 };
         g.vibrato_rate = s.vibrato_rate;
         g.drift = s.drift;
+        if c > 0.0 || r > 0.0 {
+            // Bring the back of the folds together too. Leaving a wide
+            // posterior gap sounded pinched even with the nose sealed.
+            // With less leakage we need less excursion, especially on
+            // the longer folds with their shorter open phase.
+            // Keep enough swing in the lower register. With firmer
+            // contact the vowels lost ground to the releases of /p, d/.
+            g.amplitude *= 1.0 - (0.487 - 0.50 * body.open_phase) * c;
+            g.chink *= (1.0 - 0.90 * c) * (1.0 - 0.46 * r);
+            g.open_quotient -= 0.020 * c + 0.074 * r;
+            g.closure_sharpness = clamp(g.closure_sharpness + 0.205 * c, 0.0, 1.0);
+            g.skew -= 0.043 * c;
+            g.drift += 12.0 * c;
+            // A lower, shorter open phase at the end of a fall.
+            // From modal voice stay below the double-pulse regime.
+            g.fry += (1.0 - g.fry) * 0.26 * r;
+            g.jitter += 0.032 * r;
+            g.shimmer = (g.shimmer + 0.09 * r) * (1.0 - 0.39 * c);
+            // Leave a little more room at the back of the short
+            // adult folds in quiet speech. Close it with effort.
+            // Keep the opening stroke full with a later peak.
+            let light = c * (1. - r) * self.glottis.short_adult;
+            let effort = smoothstep(0.398, 0.554, g.effort);
+            g.chink += k2 * light * (0.006 * (1. - effort));
+            g.skew += light * 0.03;
+            g.amplitude *= 1. + light * 0.10;
+        }
         // while a score runs, the control step sets these: the score's vibrato, and the effort from
         // the breath the gate lets through
         if self.score.size() == 0 {
@@ -463,6 +512,7 @@ impl HumanVoice {
                 let a = self.glottis.next(net.p[sub_node] - net.p[supra]);
                 net.set_port_area(gp, a);
                 let y = net.step();
+                self.pharynx_pressure_sum += net.p[ph_first + n_ph * 4 / 5];
                 if self.dec.push(y) {
                     // output sample
                     let mut v = self.dec.value * self.output_gain;
@@ -529,6 +579,13 @@ impl HumanVoice {
         let mut breath_act = 0.0;
         let mut breath_val = 0.0;
         let mut f0_target = self.source.f0;
+        let (mut contact, mut creak) = (0.0, 0.0);
+        let mut arch = 0.0;
+        self.airway.aspiration = 0.0;
+        self.airway.net.slit_width = 0.0;
+        self.airway.net.entrance = None;
+        let mut relaxation = None;
+        let mut end_wall = None;
         if self.score.size() > 0 {
             self.score.blend_all(t, &mut self.blend);
             let b = &self.blend;
@@ -546,6 +603,28 @@ impl HumanVoice {
                 breath_act = js_min(1.0, br.weight);
                 breath_val = br.value;
             }
+            let depth = |k: ControlKey| {
+                let v = b[k.index()];
+                clamp(v.value * js_min(1.0, v.weight), 0.0, 1.0)
+            };
+            contact = depth(ControlKey::CONTACT);
+            arch = depth(ControlKey::FAUCES);
+            // The tongue starts to seal for an initial K before
+            // breath pressure builds up. Include that preparation
+            // and the last release in the speaking posture.
+            let speaking = arch > 0.0 || self.score.gestures().iter().any(|g| {
+                g.targets.get(ControlKey::FAUCES).unwrap_or(0.0) > 0.0 && g.t0 - g.ramp_in <= t + 0.14 && t < g.end() + 0.14
+            });
+            if speaking {
+                // The oral area law A = 2.6 d^1.4 gives a slit width
+                // A/d of about 2 mm just before contact (.0003 cm²).
+                self.airway.net.slit_width = 0.20;
+                self.airway.net.entrance = Some(self.airway.speaking_entrance());
+                relaxation = Some(self.airway.speaking_walls);
+                end_wall = Some(self.airway.fossa_end());
+            }
+            creak = depth(ControlKey::CREAK);
+            self.airway.aspiration = depth(ControlKey::ASPIRATION);
             let vb = b[ControlKey::VIBRATO.index()];
             gp.vibrato_depth = if vb.weight > 0.0 { (self.source.vibrato_depth * 0.05 + vb.value * vb.weight) / (0.05 + vb.weight) } else { self.source.vibrato_depth };
             let pf = b[ControlKey::F0.index()];
@@ -564,6 +643,49 @@ impl HumanVoice {
             self.glottis.params.closure = self.base_closure;
             self.score_f0 = None;
         }
+        self.airway.net.set_wall_relaxation(relaxation);
+        self.airway.net.set_end_wall(end_wall);
+        let gp = &mut self.glottis.params;
+        // In connected speech the drive to bring the folds together
+        // can let up briefly through a voiced consonant. Let that force
+        // relax over several cycles. Resetting it in one block switched
+        // to the resting stroke mid-word in “warmer”. The folds can
+        // still be spread for a hiss, and a new breath starts clean.
+        if arch > 0.0 && contact < gp.contact {
+            contact += (gp.contact - contact) * exp(-dt / 0.035);
+            if contact < 0.00003 {
+                contact = 0.0;
+            }
+        }
+        // Effort can change even when the contact target holds steady.
+        if gp.contact != contact || gp.creak != creak || (contact > 0. && self.glottis.short_adult > 0.) {
+            gp.contact = contact;
+            gp.creak = creak;
+            self.apply_source();
+        }
+        // The sides yield under a stop's back pressure, leaving room
+        // for the folds to keep passing air. Use the last frame's mean
+        // pressure in cm H₂O. Allow small acoustic excursions about
+        // zero, then ease halfway open over the next 2.8 cm H₂O.
+        let tract = &mut self.airway.tract;
+        if arch > 0.0 || tract.fauces > 0.0 {
+            let p = self.pharynx_pressure_sum / (self.ctrl_every as f64 * CM_H2O);
+            let load = js_max(0.0, p - 0.7);
+            let target = arch * (1.0 - load / (load + 2.8));
+            tract.fauces += (1.0 - exp(-dt / 0.011)) * (target - tract.fauces);
+            if tract.fauces < 0.00003 {
+                tract.fauces = 0.0;
+            }
+            // Follow the register on a slower time scale than the
+            // pitch change itself, independent of cycle jitter.
+            let ratio = js_max(0.5, self.f0 * self.glottis.modal_period);
+            let pull = arch * clamp(12.0 * crate::math::log2(ratio), -7.0, 7.0);
+            tract.laryngeal_pull += (1.0 - exp(-dt / 0.024)) * (pull - tract.laryngeal_pull);
+            crate::airway::network::tiny(&mut tract.laryngeal_pull);
+        } else {
+            tract.laryngeal_pull = 0.0;
+        }
+        self.pharynx_pressure_sum = 0.0;
         self.clock += dt;
         // contact constraint on the frame computed anyway; re-apply only if a correction was made
         let x = self.artic.x;
@@ -667,7 +789,8 @@ impl HumanVoice {
     /// see `AirwayNetwork::flush_tiny`).
     pub fn denormal_states(&self) -> usize {
         use crate::airway::network::is_denormal;
-        let own = [self.gate, self.dc_x, self.dc_y, self.lim_env, self.p_lung_now, self.lung_flow];
+        let tract = &self.airway.tract;
+        let own = [self.gate, self.dc_x, self.dc_y, self.lim_env, self.p_lung_now, self.lung_flow, tract.fauces, tract.laryngeal_pull];
         let artic = ArticKey::ALL.iter().filter(|k| is_denormal(self.artic.x.get(**k))).count() + self.artic.v.iter().filter(|v| is_denormal(**v)).count();
         self.airway.net.denormal_states() + self.glottis.denormal_states() + own.iter().filter(|x| is_denormal(**x)).count() + self.flow_sm.iter().filter(|x| is_denormal(**x)).count() + artic
     }

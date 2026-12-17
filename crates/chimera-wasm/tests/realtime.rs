@@ -111,3 +111,37 @@ fn the_audio_thread_abi_does_not_allocate() {
         engine_free(h);
     }
 }
+
+#[test]
+fn phonation_and_utf8_labels_do_not_overlap_or_allocate() {
+    use chimera::control::score::{ControlKey, Gesture, Targets};
+    let h = engine_new(48000.0);
+    let tg = Targets::default()
+        .with(ControlKey::BREATH, 1.0)
+        .with(ControlKey::CONTACT, 0.94)
+        .with(ControlKey::CREAK, 0.63)
+        .with(ControlKey::ASPIRATION, 1.0)
+        .with(ControlKey::FAUCES, 0.75);
+    let g = Gesture::new(0.06, 0.24, 0.05, 0.08, 1.0, tg).label("æ̝ voice");
+    assert_eq!(chimera_layout_version(), 3);
+    unsafe {
+        // The first idle control step sizes the airway buffers (as in Engine::prepare_voice).
+        engine_render(h, 128);
+        let buf = std::slice::from_raw_parts_mut(engine_records(h), GESTURE_RECORD);
+        write_gesture(&g, buf);
+        let read = read_gesture(buf);
+        assert_eq!(read.targets.get(ControlKey::CONTACT), Some(0.94));
+        assert_eq!(read.targets.get(ControlKey::CREAK), Some(0.63));
+        assert_eq!(read.targets.get(ControlKey::ASPIRATION), Some(1.0));
+        assert_eq!(read.targets.get(ControlKey::FAUCES), Some(0.75));
+        assert_eq!(read.label, g.label);
+        let before = allocs();
+        engine_schedule(h, 1, 0.0, 1);
+        for _ in 0..140 {
+            engine_render(h, 128);
+        }
+        let after = allocs();
+        engine_free(h);
+        assert_eq!(before, after);
+    }
+}

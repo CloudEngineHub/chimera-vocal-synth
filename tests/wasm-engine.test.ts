@@ -6,7 +6,7 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "bun:test";
 import { readFileSync, existsSync } from "node:fs";
-import { writeGestures, writeSteps, scheduleRecords, CONTROL_KEYS, GESTURE_RECORD, MAX_BEAT_STEPS } from "../src/wasm/wire.ts";
+import { writeGestures, writeSteps, scheduleRecords, LAYOUT_VERSION, CONTROL_KEYS, GESTURE_RECORD, MAX_BEAT_STEPS } from "../src/wasm/wire.ts";
 import type { Gesture } from "../src/wasm/types.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -86,9 +86,20 @@ describe("wasm engine", () => {
       expect(`${s.name}: ${diff} samples differ`).toBe(`${s.name}: 0 samples differ`);
     }
   }, 120000);
-  test("gesture records are 272 bytes", () => {
-    expect(GESTURE_RECORD).toBe(272);
-    expect(CONTROL_KEYS.length).toBe(22);
+  test("gesture records are 304 bytes", () => {
+    expect(GESTURE_RECORD).toBe(304);
+    expect(CONTROL_KEYS.length).toBe(26);
+    expect(LAYOUT_VERSION).toBe(3);
+    const bytes = new ArrayBuffer(GESTURE_RECORD * 2);
+    const g = { t0: 0.1, t1: 1.1, rampIn: 0.05, rampOut: 0.03, strength: 1, targets: { contact: 0.875, creak: 0.375, aspiration: 0.625, fauces: 0.75 }, label: "ɫ" };
+    expect(writeGestures(bytes, 0, [g, g], 2)).toBe(2);
+    const dv = new DataView(bytes, GESTURE_RECORD);
+    expect(dv.getFloat64(240, true)).toBe(0.875);
+    expect(dv.getFloat64(248, true)).toBe(0.375);
+    expect(dv.getFloat64(256, true)).toBe(0.625);
+    expect(dv.getFloat64(264, true)).toBe(0.75);
+    expect(dv.getUint8(272)).toBe(2);
+    expect(new TextDecoder().decode(new Uint8Array(bytes, GESTURE_RECORD + 273, 2))).toBe("ɫ");
   });
 
   // #100: the worklet's path for a long beat (writeSteps → engine_set_beat) played only the first

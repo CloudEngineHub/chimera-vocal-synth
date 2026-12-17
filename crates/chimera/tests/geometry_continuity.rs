@@ -10,6 +10,38 @@ use std::collections::HashMap;
 
 const BODIES: [(&str, HumanBody); 3] = [("male", BODY_MALE), ("female", BODY_FEMALE), ("child", BODY_CHILD)];
 
+#[test]
+fn air_can_pass_around_the_tongue_but_not_the_lips_in_l() {
+    for (name, body) in BODIES {
+        let mut tract = HumanVocalTract::new(body);
+        // The tip is coming off the ridge and the sides are still
+        // open as the lips meet for B in "we'll be".
+        let mut a = HumanArtic { jaw: 0.35, tt_x: 6.94, tt_y: 8.64, tb_x: 2.18, tb_y: 6.95, lip_prot: 0.08, ..NEUTRAL };
+        for ap in [0.55, 0.09, 0., -0.22] {
+            a.lip_ap = ap;
+            a.lateral = 0.;
+            let midline = tract.compute_new(&a);
+            a.lateral = 1.;
+            let lateral = tract.compute_new(&a);
+            assert!(lateral.grid.iter().zip(&midline.grid).any(|(l, m)| l.region == 2 && l.area > m.area), "{name} no side opening");
+            assert_eq!(lateral.lip_area, midline.lip_area, "{name} lateral changed lip area at {ap}");
+            for (l, m) in lateral.grid.iter().zip(&midline.grid).filter(|(l, _)| l.region == 3) {
+                assert!(l.area <= m.area.max(midline.lip_area), "{name} side opening bypassed a lip at {ap}");
+            }
+            if ap < 0. {
+                assert_eq!(lateral.lip_area, 0., "{name} open lips");
+            }
+        }
+        // In "clear" the tongue reaches the front grid lines, too.
+        // Cutting off the side opening at the teeth muffled the L.
+        let mut a = HumanArtic { jaw: 0.69, tt_x: 7.02, tt_y: 8.49, tb_x: 1.50, tb_y: 6.55, lip_ap: 0.62, lip_prot: 0.20, ..NEUTRAL };
+        let midline = tract.compute_new(&a);
+        a.lateral = 1.;
+        let lateral = tract.compute_new(&a);
+        assert!(lateral.grid.iter().zip(&midline.grid).any(|(l, m)| l.region == 3 && l.area > m.area), "{name} no outlet at the teeth");
+    }
+}
+
 /// The tract's 20 + 24 section areas for an articulation.
 struct Areas {
     tract: HumanVocalTract,

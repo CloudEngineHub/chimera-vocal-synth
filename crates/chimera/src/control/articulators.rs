@@ -139,7 +139,7 @@ impl ArticulatorBank {
             }
             self.effective.set(k, tgt);
             let w = self.omega[i] * sp;
-            // semi-implicit Euler on x'' = w²(T − x) − 2w x'  (stable for w·dt < 1)
+            // semi-implicit Euler on x'' = w²(T − x) − 2w x'  (stable for 0 < w·dt < 2(√2 − 1))
             let x = self.x.get(k);
             let acc = w * w * (tgt - x) - 2.0 * w * self.v[i];
             self.v[i] += acc * dt;
