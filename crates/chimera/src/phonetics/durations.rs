@@ -160,9 +160,13 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
         word[i] = word_start.len() - 1;
     }
     let mut vowels_in_word: BTreeMap<usize, usize> = BTreeMap::new();
+    // each word's last vowel: a vowel before it isn't the word's final syllable (found once, not by
+    // scanning to the word's end from every vowel, which made one long word quadratic, #244)
+    let mut last_vowel_in_word = vec![usize::MAX; word_start.len()];
     for i in 0..n {
         if inf[i].vowel {
             *vowels_in_word.entry(word[i]).or_insert(0) += 1;
+            last_vowel_in_word[word[i]] = i;
         }
     }
     let mut last_vowel: isize = -1;
@@ -185,14 +189,7 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
             if inf[i].vowel {
                 let stress = s.stress.unwrap_or(0);
                 let final_syl = i as isize == last_vowel;
-                let mut word_final_syl = true;
-                let mut k = i + 1;
-                while k < n && word[k] == word[i] {
-                    if inf[k].vowel {
-                        word_final_syl = false;
-                    }
-                    k += 1;
-                }
+                let word_final_syl = last_vowel_in_word[word[i]] == i;
                 if final_syl {
                     p *= 1.4; // clause-final lengthening
                 } else {
