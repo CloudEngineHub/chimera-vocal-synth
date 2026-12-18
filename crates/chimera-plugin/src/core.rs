@@ -33,8 +33,26 @@ const MAX_UI_NOTES: usize = 256;
 pub const BEND_RANGE: f32 = 2.0;
 /// The most the `bend_range` host parameter allows, each way (semitones).
 pub const BEND_RANGE_MAX: f32 = 24.0;
-/// A note channel's pitch bend range in MPE, each way (semitones): the MPE default.
+/// A note channel's pitch bend range in MPE, each way (semitones): the MPE default, until RPN 0.
 const MPE_BEND_RANGE: f64 = 48.0;
+/// No registered parameter selected: what CC 101 and 100 at 127 select, and what an NRPN leaves.
+const RPN_NULL: u16 = 0x3fff;
+
+/// A bend range a controller sent with RPN 0. Its parts are kept apart and added up when read, so
+/// cents sent alone add to the default the channel has then, wherever in a block they arrived.
+#[derive(Clone, Copy, Default)]
+struct BendRpn {
+    /// CC 6, each way; None: the default range for the channel's role
+    semitones: Option<u8>,
+    /// CC 38, 0–99
+    cents: u8,
+}
+
+impl BendRpn {
+    fn range(self, default: f64) -> f64 {
+        self.semitones.map_or(default, f64::from) + self.cents as f64 / 100.0
+    }
+}
 /// Full pressure raises the breath by this fraction of the Breath parameter.
 const PRESSURE_DEPTH: f64 = 0.75;
 /// How far a full slide moves the brightness from where the note started.
@@ -355,6 +373,9 @@ pub enum Event {
     KeyPressure { midi: u8, value: f32 },
     /// CC 74, 0..1
     Slide { channel: u8, value: f32 },
+    /// CC 6, 38, 98–101 and 121 (RPN and NRPN selection, data entry, Reset All Controllers), in
+    /// MIDI units (0–127): RPN 0 sets the channel's pitch bend range
+    Control { channel: u8, cc: u8, value: u8 },
 }
 
 /// A note from the on-screen keys.
@@ -772,8 +793,17 @@ pub struct Core {
     /// samples): a slide in it is where the finger landed, not a move
     slide_landing: [usize; 16],
     landing: usize,
-    /// the last bend from any channel: the wheel when MPE is off
+    /// the last bend from any channel, and its channel: the wheel when MPE is off
     last_bend: f32,
+    last_bend_channel: u8,
+    /// RPN 0 for the wheel: each channel's with MPE off, channel 1's (the master) with MPE on. Kept
+    /// through a reset, as a controller sends it once.
+    wheel_rpn: [BendRpn; 16],
+    /// RPN 0 for MPE's note channels, one range for all of them as MPE says; kept apart from
+    /// `wheel_rpn`, so switching MPE doesn't read one mode's range in the other's role
+    note_rpn: BendRpn,
+    /// each channel's selected registered parameter (MSB << 7 | LSB), or `RPN_NULL`
+    rpn: [u16; 16],
     /// the channel each key last started on (the on-screen keys: 0)
     note_channel: [u8; 128],
     /// the last note started (Speak, Beatbox)
@@ -859,6 +889,10 @@ impl Core {
             slide_landing: [0; 16],
             landing: (SLIDE_LANDING * sample_rate) as usize,
             last_bend: 0.5,
+            last_bend_channel: 0,
+            wheel_rpn: [BendRpn::default(); 16],
+            note_rpn: BendRpn::default(),
+            rpn: [RPN_NULL; 16],
             note_channel: [0; 128],
             last_on: None,
             expr_note: None,
@@ -1032,15 +1066,24 @@ impl Core {
         }
     }
 
+    /// The wheel's bend range from the host parameter, each way (semitones): the default until a controller sends RPN 0.
+    /// A NaN range would bend the voice to NaN: silence.
+    fn param_bend_range(&self) -> f64 {
+        (if self.params.bend_range.is_finite() { self.params.bend_range.clamp(0.0, BEND_RANGE_MAX) } else { BEND_RANGE }) as f64
+    }
+
     /// The engine's bend: the key's transposition, the wheel, and the sounding note's own bend.
     fn update_bend(&mut self) {
         let mpe = self.params.mpe;
-        let wheel = if mpe { self.bend[0] } else { self.last_bend };
+        let (wheel, wheel_ch) = if mpe { (self.bend[0], 0) } else { (self.last_bend, self.last_bend_channel as usize) };
+        let wheel_range = self.range(wheel_ch);
         let ch = self.expr_channel as usize;
-        let note = if mpe && ch != 0 { pow(2.0, (self.bend[ch] as f64 - 0.5) * 2.0 * MPE_BEND_RANGE / 12.0) } else { 1.0 };
-        // a NaN range would bend the voice to NaN: silence
-        let range = if self.params.bend_range.is_finite() { self.params.bend_range.clamp(0.0, BEND_RANGE_MAX) } else { BEND_RANGE } as f64;
-        self.engine.set_bend(self.key_bend * pow(2.0, (wheel as f64 - 0.5) * 2.0 * range / 12.0) * note);
+        let note = if mpe && ch != 0 {
+            pow(2.0, (self.bend[ch] as f64 - 0.5) * 2.0 * self.range(ch) / 12.0)
+        } else {
+            1.0
+        };
+        self.engine.set_bend(self.key_bend * pow(2.0, (wheel as f64 - 0.5) * 2.0 * wheel_range / 12.0) * note);
     }
 
     /// The lung pressure and brightness, with the sounding note's pressure and slide on the dials.
@@ -1111,6 +1154,36 @@ impl Core {
         // the same key on the same channel still starts its slide over
         self.update_bend();
         self.glide_expression();
+    }
+
+    /// A channel's bend range, each way (semitones): RPN 0 for its role now, over that role's default.
+    fn range(&self, ch: usize) -> f64 {
+        if self.params.mpe && ch != 0 { self.note_rpn.range(MPE_BEND_RANGE) } else { self.wheel_rpn[ch].range(self.param_bend_range()) }
+    }
+
+    /// A controller's RPN selection or data entry. RPN 0 is the bend range: CC 6 its semitones, CC 38
+    /// its cents. In MPE, RPN 0 on a note channel sets every note channel's range.
+    fn control(&mut self, channel: u8, cc: u8, value: u8) {
+        let ch = (channel & 15) as usize;
+        let value = value.min(127);
+        match cc {
+            101 => self.rpn[ch] = (value as u16) << 7 | (self.rpn[ch] & 0x7f),
+            100 => self.rpn[ch] = (self.rpn[ch] & !0x7f) | value as u16,
+            // an NRPN deselects the RPN, so its data entry can't change the bend range; so does
+            // Reset All Controllers (CC 121), which leaves the range itself alone
+            98 | 99 | 121 => self.rpn[ch] = RPN_NULL,
+            6 | 38 if self.rpn[ch] == 0 => {
+                let rpn = if self.params.mpe && ch != 0 { &mut self.note_rpn } else { &mut self.wheel_rpn[ch] };
+                if cc == 6 {
+                    // a new coarse value clears the fine one
+                    *rpn = BendRpn { semitones: Some(value), cents: 0 };
+                } else {
+                    rpn.cents = value.min(99);
+                }
+                self.update_bend();
+            }
+            _ => {}
+        }
     }
 
     /// Every channel's bend, pressure and slide back to rest.
@@ -1572,6 +1645,7 @@ impl Core {
             Event::Bend { channel, value } => {
                 self.bend[(channel & 15) as usize] = value;
                 self.last_bend = value;
+                self.last_bend_channel = channel & 15;
                 self.update_bend();
             }
             Event::Pressure { channel, value } => {
@@ -1596,6 +1670,7 @@ impl Core {
                     self.glide_expression();
                 }
             }
+            Event::Control { channel, cc, value } => self.control(channel, cc, value),
         }
     }
 

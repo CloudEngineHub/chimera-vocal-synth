@@ -438,6 +438,7 @@ fn core_event(ev: &NoteEvent<()>) -> Option<Event> {
         NoteEvent::MidiChannelPressure { channel, pressure, .. } => Event::Pressure { channel, value: pressure },
         NoteEvent::PolyPressure { note, pressure, .. } => Event::KeyPressure { midi: note, value: pressure },
         NoteEvent::MidiCC { channel, cc: 74, value, .. } => Event::Slide { channel, value },
+        NoteEvent::MidiCC { channel, cc: cc @ (6 | 38 | 98..=101 | 121), value, .. } => Event::Control { channel, cc, value: (value * 127.0).round() as u8 },
         _ => return None,
     })
 }
@@ -560,6 +561,29 @@ impl ClapPlugin for Chimera {
     const CLAP_MANUAL_URL: Option<&'static str> = Some(Self::URL);
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::Instrument, ClapFeature::Synthesizer, ClapFeature::Mono, ClapFeature::Stereo];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cc(cc: u8, value: f32) -> Option<Event> {
+        core_event(&NoteEvent::MidiCC { timing: 0, channel: 3, cc, value })
+    }
+
+    #[test]
+    fn rpn_controllers_reach_the_core_as_midi_bytes() {
+        // nih-plug hands a CC over as its byte / 127
+        for (n, byte) in [(6, 24), (38, 50), (98, 0), (99, 0), (100, 0), (101, 127), (121, 0)] {
+            assert!(
+                matches!(cc(n, byte as f32 / 127.0), Some(Event::Control { channel: 3, cc, value }) if cc == n && value == byte),
+                "CC {n} = {byte}"
+            );
+        }
+        assert!(matches!(cc(74, 0.5), Some(Event::Slide { channel: 3, .. })));
+        assert!(matches!(cc(120, 0.0), Some(Event::AllOff)) && matches!(cc(123, 0.0), Some(Event::AllOff)));
+        assert!(cc(7, 0.5).is_none(), "other controllers are ignored");
+    }
 }
 
 nih_export_clap!(Chimera);

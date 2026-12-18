@@ -199,17 +199,29 @@ the old syllable.
 
 ## MIDI
 
-Supported: notes, velocity (breath), pitch bend, channel and poly pressure, CC 74 (slide), and
-all-notes-off / all-sound-off. Other controllers are ignored. Expression follows the note sounding;
-after it ends, its channel's expression still moves the release.
+Supported: notes, velocity (breath), pitch bend, channel and poly pressure, CC 74 (slide), RPN 0
+(pitch bend range), and all-notes-off / all-sound-off. Other controllers are ignored. Expression
+follows the note sounding; after it ends, its channel's expression still moves the release.
 
 - **Pressure** raises the breath, up to 75% above the Breath dial at full pressure, never past the
   dial's top. Poly pressure counts only on the sounding key.
 - **MPE** (host parameter, default on), lower zone only. Channel 1 is the master channel: its bend
-  is the wheel, ± Bend Range semitones (host parameter, 0–24, default 2). Channels 2–16 are note channels: a note follows its own channel's
-  bend at ±48 semitones, and its slide moves the brightness up or down from the dial, counted from
-  where the finger landed. With MPE off, a bend on any channel is the wheel and slide does
-  nothing. Ableton Live sends MPE only with "Enable MPE Mode" on in the device's context menu.
+  is the wheel, ± Bend Range semitones by default (host parameter, 0–24, default 2). Channels 2–16 are note channels: a note follows its own
+  channel's bend, ±48 semitones by default, and its slide moves the brightness up or down from the
+  dial, counted from where the finger landed. With MPE off, a bend on any channel is the wheel, at
+  that channel's range (the Bend Range parameter by default), and slide does nothing. Ableton Live sends MPE only with
+  "Enable MPE Mode" on in the device's context menu.
+- **Bend range** is set per channel with RPN 0: CC 101 and 100 at 0, then CC 6 the semitones each
+  way (0–127) and CC 38 the cents (0–99). CC 6 clears the cents and replaces the default, so the
+  Bend Range parameter no longer moves that range; cents sent alone add to the default. In
+  MPE, RPN 0 on any note channel sets one range for all of them, and on channel 1 the wheel's. The
+  ranges set with MPE on and with MPE off are kept apart, so switching MPE goes back to the ranges
+  last set in that mode (channel 1's wheel range is the same in both). Which mode an RPN 0 counts
+  for is read when it arrives, and the MPE switch, like every host parameter here, changes only at
+  a block's start: don't switch MPE while a controller is sending RPN 0. The ranges stay set through
+  a transport reset, but not when the host re-activates the plugin (a new sample rate, or a block
+  size beyond the one it activated with) or loads a preset or project: send them again then. An NRPN (CC 99, 98), the null RPN (CC 101 and
+  100 at 127) or Reset All Controllers (CC 121) stops data entry changing it.
 
 Pressure and brightness (the Breath and Bright dials included) glide to a new value with a 12 ms
 time constant, so a controller's steps aren't heard. Glide never slows a pitch bend: bends move with
@@ -236,10 +248,16 @@ Through clap-wrapper's VST3 layer a controller keeps only its last value per blo
 move in block-sized steps there (the glides cover them), and a controller sent with a note arrives
 after it, by up to a block. So a slide in the 50 ms after its note starts counts as where the finger
 landed, in every format. A bend left on a channel by its last note can sound for up to a block at
-the next note's start. Note timing isn't affected.
+the next note's start. Note timing isn't affected. For the same reason RPN 0 needs its controllers a
+block apart in VST3: within one block only each controller's last value arrives, so a whole RPN 0 message in
+one block, ending with the null RPN, is unreliable: what is left of it depends on what was
+selected before. Controllers
+at the same sample also arrive in the host's parameter-queue order, so CC 6 can come before its
+selectors: send them at different times, or a block apart. CLAP and AU receive them in order.
 
-Not handled: the same pitch held on two channels is one key (the first note-off ends it), RPN 0 and
-6 (the note bend range is fixed at 48), the upper zone, CLAP note expressions.
+Not handled: the same pitch held on two channels is one key (the first note-off ends it), RPN 6 (the
+MPE configuration message), data increment and decrement (CC 96, 97), the upper zone, CLAP note
+expressions.
 
 ## State
 
@@ -247,8 +265,8 @@ Host parameters (automatable; IDs are permanent once released):
 
 - **Voice & host:** `gain` (output gain, −30..12 dB), `vibrato` (0..120 ct), `vibrato_rate`
   (3.5..7.5 Hz), `breath` (2..22 cmH2O), `pressed`, `bright`, `breathy`, `rough`, `fry` (0..100 %),
-  `glide` (5..600 ms), `bend_range` (the wheel's range each way, 0..24 st in whole steps, default 2; a project
-  saved before it loads at 2), `ring` (epilarynx narrowing, 0..100 %: Sing's Ring and Play's Twang),
+  `glide` (5..600 ms), `bend_range` (the wheel's range each way, 0..24 st in whole steps, default 2,
+  until a controller sets it with RPN 0; a project saved before it loads at 2), `ring` (epilarynx narrowing, 0..100 %: Sing's Ring and Play's Twang),
   `restart` (Restart Lyrics On Play), `mpe` (MPE).
 - **Play-mode mouth, tongue and throat (Settings v2, full engine/2D-handle ranges):**
   `rounding` (`1 − lipWidth`, 0..100 %, default 50 %), `lips_open` (`lipAp`, −0.4..2.4 cm, default 0.7),

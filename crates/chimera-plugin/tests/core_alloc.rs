@@ -105,6 +105,9 @@ fn the_audio_threads_path_does_not_allocate() {
             measured(&mut c, &params(), t, &mut buf, &[Event::Slide { channel: ch, value: 0.4 }, Event::NoteOn { midi: m, velocity: 100.0, channel: ch }, Event::Bend { channel: ch, value: 0.6 }, Event::Bend { channel: 0, value: 0.6 }]);
             measured(&mut c, &params(), t, &mut buf, &[Event::Pressure { channel: ch, value: 0.7 }, Event::KeyPressure { midi: m, value: 0.5 }, Event::Slide { channel: ch, value: 0.9 }]);
             measured(&mut c, &params(), t, &mut buf, &[Event::NoteOn { midi: m + 2, velocity: 60.0, channel: 0 }]);
+            // RPN 0, the bend range: selected, set, deselected
+            let rpn = |cc, value| Event::Control { channel: ch, cc, value };
+            measured(&mut c, &params(), t, &mut buf, &[rpn(101, 0), rpn(100, 0), rpn(6, 12), rpn(38, 50), rpn(121, 0)]);
             measured(&mut c, &params(), t, &mut buf, &[Event::NoteOff { midi: m }, Event::NoteOff { midi: m + 2 }]);
         }
         // the editor's commands
