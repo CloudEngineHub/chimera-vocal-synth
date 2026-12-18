@@ -692,6 +692,10 @@ fn rpn_0_sets_the_wheels_bend_range() {
     c.reset();
     run(&mut c, &shared, &[(0, bend(0, 1.0))], 256, |_| 256);
     assert!(close(bend_now(&c), 2f64.powf(12.5 / 12.0)), "after a reset: {}", bend_now(&c));
+    // a new CC 6 clears the cents
+    let cc = |cc, value| (0, Event::Control { channel: 0, cc, value });
+    run(&mut c, &shared, &[cc(101, 0), cc(100, 0), cc(6, 12)], 256, |_| 256);
+    assert!(close(bend_now(&c), 2.0), "CC 6 alone, ±12: {}", bend_now(&c));
 }
 
 #[test]
@@ -704,6 +708,12 @@ fn data_entry_without_rpn_0_selected_leaves_the_bend_range() {
     let events = [cc(6, 24), cc(99, 0), cc(98, 0), cc(6, 24), cc(101, 0), cc(100, 1), cc(6, 24), cc(100, 0), cc(101, 127), cc(100, 127), cc(6, 24), (0, bend(0, 1.0))];
     run(&mut c, &shared, &events, 256, |_| 256);
     assert!(close(bend_now(&c), 2f64.powf(2.0 / 12.0)), "still ±2: {}", bend_now(&c));
+    // RPN 0 selected, then an NRPN: its data entry is the NRPN's
+    run(&mut c, &shared, &[cc(101, 0), cc(100, 0), cc(99, 0), cc(98, 0), cc(6, 24)], 256, |_| 256);
+    assert!(close(bend_now(&c), 2f64.powf(2.0 / 12.0)), "an NRPN after RPN 0, still ±2: {}", bend_now(&c));
+    // and Reset All Controllers deselects it too, keeping the range
+    run(&mut c, &shared, &[cc(101, 0), cc(100, 0), cc(6, 12), cc(121, 0), cc(6, 24)], 256, |_| 256);
+    assert!(close(bend_now(&c), 2.0), "±12 kept after CC 121, and the later CC 6 ignored: {}", bend_now(&c));
 }
 
 #[test]
@@ -743,6 +753,45 @@ fn in_mpe_rpn_0_on_the_master_channel_sets_only_the_wheel() {
     events.extend([(0, on_ch(60, 2)), (0, bend(2, 0.625)), (0, bend(0, 1.0))]);
     run(&mut c, &shared, &events, 256, |_| 256);
     assert!(close(bend_now(&c), 2.0 * 2.0), "the note's channel still at ±48, the wheel at ±12: {}", bend_now(&c));
+}
+
+#[test]
+fn switching_mpe_goes_back_to_the_ranges_set_in_that_mode() {
+    let shared = Shared::default();
+    let mut c = core(&shared);
+    let plain = VoiceParams { mpe: false, ..params() };
+    let bend_now = |c: &Core| c.engine().voice().bend;
+    // MPE off: channel 2 at ±12 is that channel's wheel range
+    run_with(&mut c, &shared, &plain, &rpn_bend_range(1, 12, 0), 256, |_| 256);
+    // MPE on: the note channels have one range, the MPE default, channel 2 included
+    for ch in [1, 15] {
+        run(&mut c, &shared, &[(0, on_ch(60, ch)), (0, bend(ch, 1.0)), (128, off(60))], 256, |_| 256);
+        assert!(close(bend_now(&c), 16.0), "note channel {} at ±48: {}", ch + 1, bend_now(&c));
+        run(&mut c, &shared, &[(0, bend(ch, 0.5))], 256, |_| 256);
+    }
+    // RPN 0 in MPE sets the note channels to ±12; with MPE off, channel 5's wheel is still ±2
+    run(&mut c, &shared, &rpn_bend_range(4, 12, 0), 256, |_| 256);
+    run_with(&mut c, &shared, &plain, &[(0, on_ch(60, 4)), (0, bend(4, 1.0))], 256, |_| 256);
+    assert!(close(bend_now(&c), 2f64.powf(2.0 / 12.0)), "MPE off, channel 5 at ±2: {}", bend_now(&c));
+    run(&mut c, &shared, &[], 256, |_| 256);
+    assert!(close(bend_now(&c), 2.0), "MPE back on, channel 5's note at ±12: {}", bend_now(&c));
+    // and MPE off again: channel 2's wheel range from the start is still there
+    run_with(&mut c, &shared, &plain, &[(0, bend(4, 0.5)), (0, bend(1, 1.0))], 256, |_| 256);
+    assert!(close(bend_now(&c), 2.0), "MPE off, channel 2 still at ±12: {}", bend_now(&c));
+}
+
+#[test]
+fn cents_alone_follow_the_default_range_when_it_moves() {
+    // cents sent alone are added when the range is read, so a Bend Range change in the same block
+    // as them, before or after, gives the same range whatever the block size
+    let shared = Shared::default();
+    let mut c = core(&shared);
+    let bend_now = |c: &Core| c.engine().voice().bend;
+    let cc = |cc, value| (0, Event::Control { channel: 0, cc, value });
+    run(&mut c, &shared, &[cc(101, 0), cc(100, 0), cc(38, 50), (0, bend(0, 1.0))], 256, |_| 256);
+    let wide = VoiceParams { bend_range: 5.0, ..params() };
+    run_with(&mut c, &shared, &wide, &[], 256, |_| 256);
+    assert!(close(bend_now(&c), 2f64.powf(5.5 / 12.0)), "Bend Range 5 and 50 cents: {}", bend_now(&c));
 }
 
 #[test]
