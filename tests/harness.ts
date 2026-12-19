@@ -5,7 +5,7 @@
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { initChimera } from "../src/wasm/chimera.ts";
-import { writeGestures, fromUtf8 } from "../src/wasm/wire.ts";
+import { scheduleRecords, fromUtf8 } from "../src/wasm/wire.ts";
 import type { Gesture } from "../src/wasm/types.ts";
 
 // fileURLToPath, not pathname: on Windows the pathname ("/C:/…") is not a readable path
@@ -33,8 +33,7 @@ export class WasmVoice {
     return this.x.engine_clock(this.h);
   }
   schedule(gestures: readonly Gesture[], lead: number, replace = false): number {
-    const n = writeGestures(this.x.memory.buffer, this.x.engine_records(this.h), gestures, 4000);
-    return this.x.engine_schedule(this.h, n, lead, replace ? 1 : 0);
+    return scheduleRecords(this.x, this.h, gestures, lead, replace);
   }
   release(tag: number): void {
     this.x.engine_release(this.h, tag);

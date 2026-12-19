@@ -19,7 +19,8 @@ use crate::voice::human_voice::{HumanVoice, SourcePatch, VoiceTelemetry, oversam
 
 /// Samples per sub-block: the browser's render quantum, kept for every host.
 pub const SUB_BLOCK: usize = 128;
-/// Gestures taken from one schedule command (as the TypeScript worklet did).
+/// Gestures taken from one schedule command (as the TypeScript worklet did), the scratch's size.
+/// Also the wasm record area's size: the worklet sends a longer plan in pieces of this many.
 pub const MAX_SCHEDULE: usize = 4000;
 
 /// Default pitch per body (Hz): the presets', blended geometrically in between.
@@ -213,21 +214,34 @@ impl Engine {
     }
 
     /// Schedule gestures planned with times relative to "now": they are shifted onto the voice
-    /// clock by `clock + lead`. Returns that offset (the plan's time 0 on the voice clock).
+    /// clock by `clock + lead`. Returns that offset (the plan's time 0 on the voice clock). One
+    /// call takes `MAX_SCHEDULE` gestures at most, and no more than the score has room for; the
+    /// rest is counted as dropped.
     pub fn schedule(&mut self, gestures: &[Gesture], lead: f64, replace: bool) -> f64 {
         let off = self.voice.clock + lead;
+        if replace {
+            self.voice.cancel_score();
+        }
+        // the plugin calls this from its audio callback, for a note's Speak line and for a pad, so
+        // one call stays a schedule's worth (a score's worth a call, four notes on one sample, took
+        // it past a 32-sample buffer). The rest is counted at once, unshifted
+        let n = gestures.len().min(MAX_SCHEDULE).min(self.voice.score.room());
         self.scratch.clear();
-        for g in gestures.iter().take(MAX_SCHEDULE) {
+        for g in &gestures[..n] {
             let mut g = *g;
             g.t0 += off;
             g.t1 += off;
             self.scratch.push(g);
         }
-        if replace {
-            self.voice.cancel_score();
-        }
         self.voice.schedule(&self.scratch);
+        self.voice.score.refuse(gestures.len() - n);
         off
+    }
+
+    /// Count `n` gestures of a plan as dropped, unseen: the rest of one sent in pieces (through
+    /// the wasm record area) once the score had no room.
+    pub fn refuse(&mut self, n: usize) {
+        self.voice.score.refuse(n);
     }
 
     /// The vibrato depth (cents) of sung notes already scheduled, the sounding one included.
@@ -371,5 +385,33 @@ impl Engine {
 
     pub fn telemetry(&mut self, out: &mut VoiceTelemetry) {
         self.voice.telemetry(out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::score::{ControlKey, Targets};
+
+    /// Review of #239: one call shifts `MAX_SCHEDULE` gestures at most, the plugin's work a note
+    /// on its audio thread. (What lands in the score can't show it all: `GestureScore::add` drops
+    /// and counts past its room one by one, the same result for more work.)
+    #[test]
+    fn one_call_shifts_at_most_max_schedule() {
+        let mut breath = Targets::default();
+        breath.set(ControlKey::BREATH, 0.5);
+        let plan: Vec<Gesture> = (0..3 * GestureScore::CAPACITY).map(|i| Gesture::new(1.0 + i as f64 * 1e-3, 1.5 + i as f64 * 1e-3, 0.04, 0.05, 1.0, breath)).collect();
+        let mut e = Engine::new(48000.0);
+        let off = e.schedule(&plan, 0.03, true);
+        // a schedule's worth, ending where it should (a whole score's would end later)
+        assert_eq!(e.scratch.len(), MAX_SCHEDULE);
+        assert_eq!(e.scratch.last().map(|g| g.t0), Some(plan[MAX_SCHEDULE - 1].t0 + off));
+        // and no more than the score has room for
+        while e.score().room() > 100 {
+            let n = MAX_SCHEDULE.min(e.score().room() - 100);
+            e.schedule(&plan[..n], 0.03, false);
+        }
+        e.schedule(&plan, 0.03, false);
+        assert_eq!(e.scratch.len(), 100);
     }
 }
