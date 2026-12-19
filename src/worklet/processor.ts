@@ -204,14 +204,15 @@ class ChimeraProcessor extends AudioWorkletProcessor {
     const out = outputs[0];
     if (!out || out.length === 0) return true;
     const ch0 = out[0];
-    if (this.sent) this.sent = false;
-    else if (this.rest && !this.failed) this.feed();
     if (this.failed) {
       for (const ch of out) ch.fill(0);
       return true;
     }
     const t0 = Date.now();
     try {
+      // a long plan's next piece, in the load the app measures (it picks the 32 kHz fallback)
+      if (this.sent) this.sent = false;
+      else if (this.rest) this.feed();
       const p = this.x.engine_render(this.h, ch0.length);
       ch0.set(new Float32Array(this.mem, p, ch0.length));
     } catch (err) {
@@ -236,13 +237,9 @@ class ChimeraProcessor extends AudioWorkletProcessor {
   /** The next piece of a long plan's rest, on the offset its first piece got. */
   private feed(): void {
     const x = this.x, h = this.h, r = this.rest!;
-    try {
-      schedulePiece(x, h, r, r.off - x.engine_clock(h), false);
-      if (!Number.isNaN(r.vibrato)) x.engine_set_sung_vibrato(h, r.vibrato);
-      if (r.i === r.gestures.length) this.rest = null;
-    } catch (err) {
-      this.fail(err);
-    }
+    schedulePiece(x, h, r, r.off - x.engine_clock(h), false);
+    if (!Number.isNaN(r.vibrato)) x.engine_set_sung_vibrato(h, r.vibrato);
+    if (r.i === r.gestures.length) this.rest = null;
   }
 
   /** The human voice's telemetry block → the message the UI reads. */
