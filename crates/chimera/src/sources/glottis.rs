@@ -145,14 +145,11 @@ impl ParametricGlottis {
         self.dp_sm = 0.0;
     }
 
-    /// Advance one sample. `dp` is the instantaneous transglottal pressure (p_sub − p_supra).
-    /// Returns the glottal area (cm²).
+    /// This sample's rate (Hz): the pitch with its drift and vibrato, evaluated at a decimated rate
+    /// (pitch modulation is slow), and fry.
     #[inline]
-    pub fn next(&mut self, dp: f64) -> f64 {
+    fn modulated_f0(&mut self) -> f64 {
         let p = self.params;
-        self.dp_sm += self.dp_coef * (dp - self.dp_sm);
-
-        // drift and vibrato evaluated at a decimated rate (pitch modulation is slow)
         self.drift_counter -= 1;
         if self.drift_counter <= 0 {
             self.drift_counter = 32;
@@ -170,17 +167,15 @@ impl ParametricGlottis {
             f0 = f0 * (1.0 - p.fry) + js_min(f0, 48.0) * p.fry;
         }
         self.f0_now = f0;
+        f0
+    }
 
-        // voicing gate: pressure above threshold, adduction sufficient, not forcibly closed
-        let pressure_gate = smoothstep(self.threshold * 0.8, self.threshold * 1.6, self.dp_sm);
-        let adduct_gate = 1.0 - smoothstep(0.08, 0.22, self.static_sm - p.chink);
-        let target = pressure_gate * adduct_gate * (1.0 - self.closure_sm);
-        self.voicing_sm += self.voice_coef * (target - self.voicing_sm);
-        self.voicing = self.voicing_sm;
-
-        // phase advance with per-cycle perturbations, at most half a cycle a sample (a plugin's bends
-        // can ask for more than the rate): a cycle is paid back one a sample, so a faster phase ran
-        // up a debt that kept the folds silent long after the pitch came down
+    /// The cycle's phase advance with per-cycle perturbations, at most half a cycle a sample (a
+    /// plugin's bends can ask for more than the rate): a cycle is paid back one a sample, so a
+    /// faster phase ran up a debt that kept the folds silent long after the pitch came down.
+    #[inline]
+    fn advance_phase(&mut self, f0: f64) {
+        let p = self.params;
         self.phase += js_min((f0 / self.fs) / self.cycle_period_scale, 0.5);
         if self.phase >= 1.0 {
             self.phase -= 1.0;
@@ -202,6 +197,35 @@ impl ParametricGlottis {
             self.cycle_period_scale = clamp(self.cycle_period_scale, 0.55, 1.8);
             self.cycle_amp = js_max(0.12, 1.0 + p.shimmer * self.rng.gauss() - p.diplophonia * 0.35 * (if alt > 0.0 { 1.0 } else { 0.0 }) + chaos_a);
         }
+    }
+
+    /// Let `n` samples pass with the folds at rest (the voice asleep): the cycle, vibrato, drift and
+    /// their random draws move on as `next` would move them, so a woken voice starts in step with one
+    /// that ran on. The smoothed pressure, voicing and area, settled at rest, stay where they are.
+    pub fn skip(&mut self, n: usize) {
+        for _ in 0..n {
+            let f0 = self.modulated_f0();
+            self.advance_phase(f0);
+        }
+    }
+
+    /// Advance one sample. `dp` is the instantaneous transglottal pressure (p_sub − p_supra).
+    /// Returns the glottal area (cm²).
+    #[inline]
+    pub fn next(&mut self, dp: f64) -> f64 {
+        let p = self.params;
+        self.dp_sm += self.dp_coef * (dp - self.dp_sm);
+
+        let f0 = self.modulated_f0();
+
+        // voicing gate: pressure above threshold, adduction sufficient, not forcibly closed
+        let pressure_gate = smoothstep(self.threshold * 0.8, self.threshold * 1.6, self.dp_sm);
+        let adduct_gate = 1.0 - smoothstep(0.08, 0.22, self.static_sm - p.chink);
+        let target = pressure_gate * adduct_gate * (1.0 - self.closure_sm);
+        self.voicing_sm += self.voice_coef * (target - self.voicing_sm);
+        self.voicing = self.voicing_sm;
+
+        self.advance_phase(f0);
 
         // pulse shape within the cycle
         let mut oq = clamp(p.open_quotient - 0.18 * (p.effort - 0.5), 0.25, 0.98);

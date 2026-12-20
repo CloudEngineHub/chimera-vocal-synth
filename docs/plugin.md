@@ -199,14 +199,15 @@ scrolling).
   a value set in a pause is reached by the next note. A value sent again unchanged (a host that
   sends every parameter every block) doesn't keep it awake.
 - **Determinism.** Falling asleep is decided on the 128-sample grid of the engine's own sample
-  count, so the output still doesn't depend on the host's block size. The glottal phase, vibrato
-  and noise generators stand still while asleep, so a woken voice matches one that ran on to the
-  ear (level within 5 % per 100 ms window), not to the bit. A DAW's offline bounce sleeps as real
-  time does.
+  count, so the output still doesn't depend on the host's block size. The folds' cycle, vibrato,
+  drift and pitch glide run on while asleep (they cost next to nothing); only the airway and its
+  noise generators stand still. So a woken voice matches one that ran on to the ear (level within
+  5 % per 100 ms window, the same pitch and vibrato phase), not to the bit. A DAW's offline bounce
+  sleeps as real time does.
 
 Tests: `crates/chimera/tests/sleep.rs` (the engine) and the sleeping tests in
-`crates/chimera-plugin/tests/core.rs` (a note after a pause, a beat following the host with 64- and
-128-sample blocks).
+`crates/chimera-plugin/tests/core.rs` (a note after a pause, a Play note with vibrato after a pause,
+a beat following the host with 64- and 128-sample blocks).
 
 ## Lyrics and the transport
 

@@ -3129,3 +3129,48 @@ fn a_sleeping_beatboxer_follows_the_host_the_same_with_64_and_128_sample_blocks(
     assert_eq!(first(&a), first(&b));
     assert!(first(&a).is_some(), "it kicks");
 }
+
+/// A Play-mode note after a pause, at 48 kHz, from an instance that slept and from one that ran on:
+/// with the vibrato at `vibrato` cents and `rate` Hz, the level per 100 ms window (as a ratio, slept
+/// over ran on) and the pitch over the last 20 ms (Hz, each).
+fn play_after_a_pause(vibrato: f32, rate: f32) -> (Vec<f64>, f64, f64) {
+    let fs = 48000.0;
+    let p = VoiceParams { vibrato, vibrato_rate: rate, ..VoiceParams::default() };
+    let note = |sleep: bool| {
+        let shared = Shared::default();
+        let settings = Settings::default();
+        let prepared = Prepared::of(&settings, &shared);
+        shared.restart(fs);
+        let mut c = Core::new(fs, &settings, &prepared, p, &shared);
+        shared.adopt(prepared);
+        c.set_sleep(sleep);
+        run_with(&mut c, &shared, &p, &[], 97_846, |_| 128);
+        assert_eq!(c.engine().asleep(), sleep);
+        run_with(&mut c, &shared, &p, &[(0, on(60))], 24_000, |_| 128)
+    };
+    let (slept, ran) = (note(true), note(false));
+    let rms = |x: &[f32]| (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).sqrt();
+    let ratios = slept.chunks(4800).zip(ran.chunks(4800)).map(|(a, b)| rms(a) / rms(b)).collect();
+    // the pitch from the autocorrelation's peak between 150 and 400 Hz, refined between its neighbours
+    let hz = |x: &[f32]| {
+        let corr = |lag: usize| x.iter().zip(&x[lag..]).map(|(a, b)| (*a as f64) * (*b as f64)).sum::<f64>();
+        let lag = ((fs / 400.0) as usize..(fs / 150.0) as usize).max_by(|&a, &b| corr(a).total_cmp(&corr(b))).unwrap();
+        let (l, c, r) = (corr(lag - 1), corr(lag), corr(lag + 1));
+        fs / (lag as f64 + 0.5 * (l - r) / (l - 2.0 * c + r))
+    };
+    let last = slept.len() - 960;
+    (ratios, hz(&slept[last..]), hz(&ran[last..]))
+}
+
+#[test]
+fn a_play_note_after_a_pause_keeps_its_vibrato_in_step() {
+    // the vibrato and the folds' cycle run on while the voice sleeps: a woken note sounds as one
+    // that ran on, at the default vibrato and at a wide, slow one (its level once moved by a third)
+    for (vibrato, rate) in [(VoiceParams::default().vibrato, VoiceParams::default().vibrato_rate), (120.0, 3.5)] {
+        let (ratios, slept, ran) = play_after_a_pause(vibrato, rate);
+        for (k, r) in ratios.iter().enumerate() {
+            assert!((r - 1.0).abs() <= 0.05, "{vibrato} cents at {rate} Hz, window {k}: level {r:.3} of the one that ran on");
+        }
+        assert!((slept / ran - 1.0).abs() < 0.005, "{vibrato} cents at {rate} Hz: {slept:.1} Hz vs {ran:.1} Hz");
+    }
+}

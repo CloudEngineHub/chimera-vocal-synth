@@ -930,6 +930,12 @@ impl Core {
         &self.engine
     }
 
+    /// Sleep when idle (on from the start; see [`Engine::set_sleep`]). Off, an instance runs every
+    /// sample, as a test comparing a sleeping one needs.
+    pub fn set_sleep(&mut self, on: bool) {
+        self.engine.set_sleep(on);
+    }
+
     pub fn singer(&self) -> &Singer {
         &self.singer
     }
