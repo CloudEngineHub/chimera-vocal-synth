@@ -310,3 +310,30 @@ fn sleep_cuts_nothing_off_a_release_tail() {
     assert!(on[parted..].iter().all(|x| *x == 0.0));
     assert!(off[parted..].iter().all(|x| x.abs() < 1e-5), "the tail it cut was audible");
 }
+
+#[test]
+fn an_empty_render_changes_nothing() {
+    // a beat started and stopped on one sample while asleep, a host's empty block between: it
+    // stays asleep, and the next note is the one it sings without the empty block
+    let note_after = |empty: bool| {
+        let mut e = Engine::new(FS);
+        e.set_sleep(true);
+        render(&mut e, 1.5);
+        let mut pre = vec![0.0f32; 37];
+        e.render(&mut pre);
+        assert!(e.asleep());
+        e.set_beat_playing(true);
+        if empty {
+            e.render(&mut []);
+        }
+        e.set_beat_playing(false);
+        let mut out = render(&mut e, 0.2);
+        let asleep = e.asleep();
+        e.set_gate(1.0);
+        out.extend(render(&mut e, 0.5));
+        (out, asleep)
+    };
+    let ((a, asleep), (b, _)) = (note_after(true), note_after(false));
+    assert!(asleep, "an empty block doesn't wake it");
+    assert!(a == b, "the next note changed");
+}

@@ -351,6 +351,11 @@ impl Engine {
     /// Render `out.len()` samples. Sleeping is decided at sub-block boundaries on the engine's own
     /// sample count, so the output doesn't depend on how a host cuts its blocks.
     pub fn render(&mut self, out: &mut [f32]) {
+        // no time passes, so nothing wakes: a beat started and stopped on one sample, with an empty
+        // block between, would otherwise wake it for nothing and change what follows
+        if out.is_empty() {
+            return;
+        }
         // something arrived (a host splits its block at each event): wake on this very sample, not
         // at the next sub-block. The sequencer still ticks only on the sub-block grid
         if self.sub_asleep && !self.idle() {
