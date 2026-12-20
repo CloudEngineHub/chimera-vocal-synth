@@ -99,8 +99,9 @@ impl Engine {
         &self.voice
     }
 
-    /// The voice itself. A change made through it doesn't wake a sleeping engine (see
-    /// [`Engine::set_sleep`]): set targets through the engine's own setters.
+    /// The voice itself. Breath or gestures set through it wake a sleeping engine as the engine's
+    /// own setters do, but a changed target (posture, pitch, bend) doesn't keep it awake while the
+    /// voice glides there (see [`Engine::set_sleep`]): set targets through the engine's setters.
     pub fn voice_mut(&mut self) -> &mut HumanVoice {
         &mut self.voice
     }
@@ -345,7 +346,7 @@ impl Engine {
 
     /// Nothing will sound unless something new arrives.
     fn idle(&self) -> bool {
-        self.settle == 0 && self.voice.pitch_settled() && self.creature.is_none() && self.gate_level <= 0.0 && !self.beat.playing && !self.beat.following() && self.voice.score.end <= self.voice.clock
+        self.settle == 0 && self.voice.pitch_settled() && self.creature.is_none() && self.voice.gate_target() <= 0.0 && !self.beat.playing && !self.beat.following() && self.voice.score.end <= self.voice.clock
     }
 
     /// Render `out.len()` samples. Sleeping is decided at sub-block boundaries on the engine's own

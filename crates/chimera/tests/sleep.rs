@@ -337,3 +337,27 @@ fn an_empty_render_changes_nothing() {
     assert!(asleep, "an empty block doesn't wake it");
     assert!(a == b, "the next note changed");
 }
+
+#[test]
+fn breath_set_through_the_voice_wakes_it() {
+    // `voice_mut().set_gate` (a caller driving the voice itself) sounds as the engine's own setter
+    let mut awake = Engine::new(FS);
+    let mut slept = Engine::new(FS);
+    slept.set_sleep(true);
+    render(&mut awake, 1.5);
+    render(&mut slept, 1.5);
+    assert!(slept.asleep());
+    awake.voice_mut().set_gate(1.0);
+    slept.voice_mut().set_gate(1.0);
+    let (a, b) = (render(&mut awake, 0.5), render(&mut slept, 0.5));
+    assert!(!slept.asleep());
+    assert!(rms(&b) > 1e-3, "it sounds");
+    for (wa, wb) in a.chunks(4800).zip(b.chunks(4800)) {
+        let (ra, rb) = (rms(wa), rms(wb));
+        assert!((ra - rb).abs() <= 0.05 * ra.max(rb) + 1e-6, "{ra} vs {rb}");
+    }
+    // and let go through it, it sleeps again
+    slept.voice_mut().set_gate(0.0);
+    render(&mut slept, 3.0);
+    assert!(slept.asleep());
+}

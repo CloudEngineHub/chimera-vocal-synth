@@ -388,6 +388,11 @@ impl HumanVoice {
         self.gate_target = clamp(level, 0.0, 1.5);
     }
 
+    /// The breath asked for (see [`HumanVoice::set_gate`]), before its attack or release.
+    pub fn gate_target(&self) -> f64 {
+        self.gate_target
+    }
+
     fn apply_source(&mut self) {
         let s = self.source;
         let g = &mut self.glottis.params;
