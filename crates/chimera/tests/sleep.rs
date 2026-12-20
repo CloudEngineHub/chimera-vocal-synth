@@ -145,11 +145,14 @@ fn turning_sleep_off_resumes_at_once() {
     assert!(e.asleep());
     e.set_sleep(false);
     assert!(!e.asleep(), "off means awake, at once");
-    let clock = e.clock();
-    // the voice's next control step (every 64 samples) moves its clock: at once, not after the sub-block
-    let mut part = vec![0.0f32; 64];
-    e.render(&mut part);
-    assert!(e.clock() > clock, "the clock runs again mid sub-block");
+    // the airway runs again on the very next sample, mid sub-block. At rest it is still, so a
+    // pressure put into it shows whether it runs: one that sleeps holds it until the next sub-block
+    let net = &mut e.voice_mut().airway.net;
+    let mid = net.p.len() / 2;
+    net.p[mid] = 100.0;
+    let held = net.p.clone();
+    e.render(&mut [0.0f32; 1]);
+    assert!(e.voice().airway.net.p != held, "the airway runs again on the next sample");
     // off stays off however long it's quiet
     render(&mut e, 1.0);
     assert!(!e.asleep());
