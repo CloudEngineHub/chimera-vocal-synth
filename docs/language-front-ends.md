@@ -46,6 +46,26 @@ Script can't tell Latin-script languages apart, so the player chooses which fron
 script: English unless Turkish, Spanish or Finnish is chosen (`Lang` in `syllables.rs`; EN/TR/ES/FI
 in Speak and Sing). Toned pinyin and the other scripts are routed as before whichever is chosen.
 
+Speak has its own router (`speak.rs`), since it reads free prose rather than lyrics: a line is split
+into script runs and each run goes to its reader. Han characters are Mandarin; other Latin words and
+numbers go to the chosen language's reader (Spanish with its dialect), with its timing (English
+words keep English speech's durations and stop aspiration beside Mandarin), and so does the
+punctuation they touch, past spaces (`1.923,5`, `− 3,05`, `womens’`). Toned pinyin counts only in a
+line of pinyin: a sentence whose every Latin word parses as toned pinyin, with two tones written
+(marks in either case, or numbers with 0 or 5 for the neutral tone: `nǐ hǎo`, `NǏ HǍO`,
+`ni3 ma0`, `Xī’ān`) or Han or kana beside it (`hǎo か`). One other word keeps them all with the
+chosen language, and so does one tone on its own, so `Māori`, `élan`, `He3` and `Dé` stay English.
+Text with no Mandarin is read by the chosen language's reader as before. A new script joins as
+another kind of run.
+
+Known limits of the router:
+- Two toned-looking words make a line of pinyin even when they aren't: `He3/He4` reads as Mandarin
+  (without Han, main reads "he three he four").
+- Han anywhere in a text changes how its separate Latin phrases are read: the text is split into
+  Mandarin's phrases, so `Kettu. 你好` loses Finnish's final-vowel cap, and `Hello\nWorld. 你好`
+  breathes at the newline where the text alone is one phrase.
+- Sing's lyric syntax comes along with the Mandarin front end: `你好 ~ 好` adds a vowel in Speak.
+
 Pinyin and English share the Latin alphabet, so a front end may **decline** a word it scanned
 (`FrontEnd::claims`). The others then read that word as they would without it, and the one that
 declined can't claim a piece of it: `café` stays English's "caf" rather than "caf" and a pinyin
@@ -293,8 +313,9 @@ known to be wrong, with where it was measured:
   following the tone before it, and neighbouring tones leaning on each other, none of which a
   table of citation shapes has.
 - **Aspirated affricates** (q ch c) have a silent gap between the frication and the vowel.
-- **Rhythm is the notes'.** Nothing speaks Mandarin: Speak doesn't read it, and its timing and
-  intonation come with #48.
+- **Rhythm is the notes'.** In Sing; Speak reads Mandarin with its own vowel durations and the
+  tones drawn as pitch (`mandarin::SpokenPhrase`), without declination or tones leaning on their
+  neighbours yet.
 - **Live notes** (a key pressed, the plugin) don't sing the closing rhyme.
 
 ## The one format
@@ -440,6 +461,7 @@ three of four comparisons.
   but Mandarin's reading). Each new Latin-script language joins `Lang`, the one language setting (#40).
 - **Bends on live notes:** a key pressed in Sing or a note from the plugin (`plan_note_on`) sings
   the note's pitch.
-- **Tones in speech:** Speak doesn't read Mandarin yet; the tones' contours and speech tuning come
-  next, from #48, onto this front end.
+- **Tones in speech:** Speak draws each tone's citation contour (`mandarin::tone_pitch`), the
+  neutral tone after the tone before it and the third tone's dip only at a phrase's end; declination
+  and neighbouring tones leaning on each other (#48) aren't drawn yet.
 - **IPA tone letters** (`˥˩`, #52) don't write bends yet.

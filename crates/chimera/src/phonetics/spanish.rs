@@ -150,18 +150,7 @@ impl SpanishG2P {
             if words.is_empty() {
                 return;
             }
-            let mut segs: Vec<Segment> = Vec::new();
-            // a token with no sound (digits, "--") is left out, so the n-th word ends at the
-            // n-th word end
-            let mut said: Vec<String> = Vec::new();
-            for w in words.iter() {
-                let mut ws = self.word(w, false);
-                let Some(last) = ws.last_mut() else { continue };
-                last.word_end = Some(true);
-                segs.append(&mut ws);
-                said.push(w.clone());
-            }
-            apply_allophones(&self.dialect, &mut segs);
+            let (segs, said) = self.words_said(words);
             let q = delim.contains('?');
             let pause = if delim.contains(['.', '!', '?']) {
                 0.35
@@ -187,6 +176,31 @@ impl SpanishG2P {
         }
         flush("", &mut words);
         phrases
+    }
+
+    /// Words (lowercased) → their segments, each word's last marked as its end, with the dialect's
+    /// allophones, and the words said. A token with no sound (digits, "--") is left out, so the n-th
+    /// word ends at the n-th word end.
+    fn words_said(&self, words: &[String]) -> (Vec<Segment>, Vec<String>) {
+        let mut segs: Vec<Segment> = Vec::new();
+        let mut said: Vec<String> = Vec::new();
+        for w in words {
+            let mut ws = self.word(w, false);
+            let Some(last) = ws.last_mut() else { continue };
+            last.word_end = Some(true);
+            segs.append(&mut ws);
+            said.push(w.clone());
+        }
+        apply_allophones(&self.dialect, &mut segs);
+        (segs, said)
+    }
+
+    /// Speak's Spanish words inside another language's phrase (`speak.rs`): their segments and the
+    /// words said, read as `to_phrases` reads a phrase's words.
+    pub fn speak_words(&self, text: &str) -> (Vec<Segment>, Vec<String>) {
+        let lower = normalize_spanish(text).replace('’', "'").to_lowercase();
+        let words: Vec<String> = lower.split(|c: char| !is_word_char(c)).filter(|w| !w.is_empty()).map(str::to_string).collect();
+        self.words_said(&words)
     }
 
     /// One word → segments with lexical stress. `reduce` is the trait's parameter: Spanish has

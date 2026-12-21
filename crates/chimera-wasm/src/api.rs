@@ -192,6 +192,17 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
         // Turkish and Finnish need no dictionary: their spelling rules are the G2P
         "trPhrases" => to_json(&turkish::to_phrases(&arg::<String>(req, "text")?)),
         "fiPhrases" => to_json(&finnish::to_phrases(&arg::<String>(req, "text")?)),
+        // Speak's text, split into script runs (speak.rs): Han characters (once the lexicon is
+        // loaded) and lines of toned pinyin are Mandarin, other Latin words and numbers the chip's
+        // (Spanish with the request's `dialect`)
+        "speakPhrases" => {
+            let mut es = SpanishG2P::new();
+            apply_dialect(&mut es, req)?;
+            to_json(&chimera::phonetics::speak::to_phrases(&arg::<String>(req, "text")?, arg::<Option<Lang>>(req, "lang")?.unwrap_or_default(), &st.g2p, &es, &st.mandarin))
+        }
+        // whether Speak reads Mandarin in the text with the chip `lang` (Han characters, or a line
+        // of toned pinyin)
+        "zhText" => to_json(&chimera::phonetics::speak::is_mandarin_text(&arg::<String>(req, "text")?, arg::<Option<Lang>>(req, "lang")?.unwrap_or_default())),
         // ---------------------------------------------------------------- creatures
         "creaturePreview" => {
             let id: String = arg(req, "id")?;
