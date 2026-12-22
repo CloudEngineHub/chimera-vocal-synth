@@ -13,6 +13,12 @@ import type {
 
 export type * from "./types.ts";
 
+/**
+ * A named Spanish dialect preset. The three presets (neutro, rioplatense, castellano) and their
+ * switches live in the Rust engine; only the name travels through wasm.
+ */
+export type DialectPreset = "neutro" | "rioplatense" | "castellano";
+
 interface Catalog {
   neutral: HumanArtic;
   bodies: { male: HumanBody; female: HumanBody; child: HumanBody };
@@ -100,14 +106,14 @@ export class EnglishG2P {
     this.isLoaded = true;
   }
 
-  /** Text → phrases of segments. */
-  toPhrases(text: string): Phrase[] {
-    return call("g2pPhrases", { text });
+  /** Text → phrases of segments. `dialect` is a Spanish preset name (neutro, rioplatense, castellano). */
+  toPhrases(text: string, lang: Lang = "en", dialect?: DialectPreset): Phrase[] {
+    return call("g2pPhrases", { text, lang, dialect });
   }
 
   /** One word → segments with lexical stress. `reduce`: weak forms of function words (speech). */
-  word(w: string, reduce = true): Segment[] {
-    return call("g2pWord", { word: w, reduce });
+  word(w: string, reduce = true, lang: Lang = "en", dialect?: DialectPreset): Segment[] {
+    return call("g2pWord", { word: w, reduce, lang, dialect });
   }
 }
 
@@ -154,11 +160,11 @@ export class MandarinLexicon {
 
 /**
  * Lyrics → sung syllables through the built-in front ends: pinyin, the Latin-script language
- * (`lang`: English through the page's dictionary, see EnglishG2P, or Turkish), Korean, Russian,
+ * (`lang`: English through the page's dictionary, see EnglishG2P, Turkish or Spanish), Korean, Russian,
  * and Mandarin once its lexicon is loaded.
  */
-export function lyricsToSyllables(text: string, lang: Lang = "en"): Syllable[] {
-  return call("lyricsToSyllables", { text, lang });
+export function lyricsToSyllables(text: string, lang: Lang = "en", dialect?: DialectPreset): Syllable[] {
+  return call("lyricsToSyllables", { text, lang, dialect });
 }
 
 /**
@@ -169,12 +175,40 @@ export function turkishPhrases(text: string): Phrase[] {
   return call("trPhrases", { text });
 }
 
+/**
+ * Finnish text → phrases of segments. Its spelling rules are the G2P, so there is no dictionary to
+ * load (crates/chimera/src/phonetics/finnish.rs).
+ */
+export function finnishPhrases(text: string): Phrase[] {
+  return call("fiPhrases", { text });
+}
+
+/**
+ * Speak's text → phrases of segments, split into script runs and each run read by its reader
+ * (crates/chimera/src/phonetics/speak.rs): Han characters (once the lexicon is loaded, see
+ * MandarinLexicon) and lines of toned pinyin are Mandarin, each syllable's tone on its vowel; other
+ * Latin words and numbers are read as `lang` (English through the page's dictionary). Text with no
+ * Mandarin is read by `lang`'s reader, whole. `dialect` is a Spanish preset name (neutro, rioplatense, castellano).
+ */
+export function speakPhrases(text: string, lang: Lang = "en", dialect?: DialectPreset): Phrase[] {
+  return call("speakPhrases", { text, lang, dialect });
+}
+
+/** Whether Speak reads Mandarin in `text` with the chip `lang`: a phrase with Han characters, or a
+ *  line of toned pinyin (routed by script, as Sing reads lyrics; the language chips say what other
+ *  Latin script is, and only English lets pinyin stand without Han or kana beside it). */
+export function isMandarinText(text: string, lang: Lang = "en"): boolean {
+  return call("zhText", { text, lang });
+}
+
 // ------------------------------------------------------------------ planning
 
 export interface PlanOptions {
   body: BodyMix;
   /** voice-clock start time (s) */
   t0: number;
+  /** language front end, for shared-IPA duration differences */
+  lang?: Lang;
   /** speaking-rate multiplier (>1 = faster) */
   rate?: number;
   /** baseline pitch (Hz) */
@@ -187,6 +221,8 @@ export interface PlanOptions {
   /** a sung phrase (planSong sets it): consonants given a pitch hold it, and pitch ramps shrink
    *  to fit short notes */
   sung?: boolean;
+  /** contextual aspiration and weak-vowel timing for English speech or plain IPA Speak input */
+  englishSpeech?: boolean;
 }
 
 export function planUtterance(segments: Segment[], options: PlanOptions): Plan {

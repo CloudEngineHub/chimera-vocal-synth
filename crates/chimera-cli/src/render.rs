@@ -12,7 +12,7 @@ use chimera::creatures::voice::CreatureVoice;
 use chimera::creatures::{CREATURES, creature_by_id};
 use chimera::math::{js_max, js_min, js_round, log10};
 use chimera::phonetics::beatbox::{BEAT_PRESETS, BEAT_SOUNDS, BeatStep, beat_ready, parse_beat};
-use chimera::phonetics::english::{EnglishG2P, Phrase};
+use chimera::phonetics::english::EnglishG2P;
 use chimera::phonetics::ipa::{skipped_ipa, tokenize_ipa};
 use chimera::phonetics::planner::{
     PhraseInput, PlanOptions, plan_phrases, plan_utterance, vowel_table,
@@ -21,11 +21,13 @@ use chimera::phonetics::sing::{
     LegatoFrom, NoteOnOptions, SongOptions, SungNote, midi_to_hz, plan_note_off, plan_note_on,
     plan_song,
 };
-use chimera::phonetics::songs::DEMO_SONGS;
+use chimera::phonetics::songs::{DEMO_SONGS, DemoSong};
 use chimera::phonetics::mandarin::{MandarinLexicon, is_han};
 use chimera::phonetics::syllables::{Lang, lyrics_in, lyrics_to_syllables};
+use chimera::phonetics::spanish::{Dialect, NEUTRO, SpanishG2P};
+use chimera::phonetics::finnish;
 use chimera::phonetics::turkish;
-use chimera::phonetics::{Intonation, Plan, Syllable};
+use chimera::phonetics::{Intonation, Phrase, Plan, Syllable};
 use chimera::voice::human_voice::{HumanVoice, SCOPE_POINTS, SourcePatch, VoiceTelemetry};
 use std::io::Read;
 use std::time::Instant;
@@ -62,11 +64,39 @@ pub fn zh() -> Result<MandarinLexicon, String> {
 }
 
 /// Lyrics → syllables through every built-in front end, Latin script read as `lang` (the Mandarin
-/// lexicon only when needed).
-pub fn sung_lyrics(text: &str, lang: Lang) -> Result<Vec<Syllable>, String> {
-    let g = g2p()?;
+/// lexicon only when needed), with an optional Spanish dialect preset (ignored by the other front
+/// ends).
+pub fn sung_lyrics_dialect(text: &str, lang: Lang, dialect: Option<Dialect>) -> Result<Vec<Syllable>, String> {
     let lex = if text.chars().any(is_han) { zh()? } else { MandarinLexicon::new() };
-    Ok(lyrics_in(text, &g, &lex, lang))
+    if lang == Lang::Es {
+        let mut es = SpanishG2P::new();
+        if let Some(d) = dialect {
+            es.set_dialect(d);
+        }
+        Ok(lyrics_in(text, &es, &lex, lang))
+    } else {
+        let g = g2p()?;
+        Ok(lyrics_in(text, &g, &lex, lang))
+    }
+}
+
+/// A demo song's notes, each sung on the next of its syllables. Words that read as no syllables
+/// (a Mandarin lexicon with no usable entries for 送别's characters) are an error that names the
+/// song: dividing by the syllable count panicked (review of #157).
+fn demo_song_notes(song: &DemoSong, syl: &[Syllable], shift: f64) -> Result<Vec<SungNote>, String> {
+    if syl.is_empty() {
+        return Err(format!("demo song {}: its lyrics read as no syllables (is its front end's dictionary loaded?)", song.name));
+    }
+    Ok(song
+        .notes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| SungNote {
+            midi: n[0] + shift,
+            beats: n[1],
+            syl: syl[i % syl.len()].clone(),
+        })
+        .collect())
 }
 
 /// A file name from a song's name: letters of any script, everything else as one "-".
@@ -136,6 +166,7 @@ pub fn speech(ctx: &Ctx, a: &[String]) -> Result<(), String> {
                 body: body_name.into(),
                 t0,
                 f0: Some(f0),
+                english_speech: true,
                 ..Default::default()
             },
         );
@@ -179,11 +210,11 @@ pub fn text_f0(body_name: &str) -> f64 {
 /// Say `text` the way `render text` does: CMUdict G2P, the phrase planner from t0 = 50 ms, the
 /// body's speaking f0, 300 ms of tail. `chimera compare tsp` measures exactly these renders.
 pub fn say(g: &EnglishG2P, text: &str, body_name: &str) -> Result<Spoken, String> {
-    say_phrases(&g.to_phrases(text), body_name)
+    say_phrases(&g.to_phrases(text), body_name, true, Lang::En)
 }
 
 /// Say phrases from any G2P the way `render text` does (see [`say`]).
-pub fn say_phrases(phrases: &[Phrase], body_name: &str) -> Result<Spoken, String> {
+fn say_phrases(phrases: &[Phrase], body_name: &str, english_speech: bool, lang: Lang) -> Result<Spoken, String> {
     let b = body(body_name)?;
     let f0 = text_f0(body_name);
     let shown: Vec<String> = phrases
@@ -217,6 +248,8 @@ pub fn say_phrases(phrases: &[Phrase], body_name: &str) -> Result<Spoken, String
             body: body_name.into(),
             t0: 0.05,
             f0: Some(f0),
+            english_speech,
+            lang,
             ..Default::default()
         },
     );
@@ -247,13 +280,42 @@ pub fn text(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Finnish text through its spelling rules and the phrase planner.
+/// `render finnish <out> ["Suomenkielinen teksti."] [body]`
+pub fn finnish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+    let name = arg(a, 0, "out/finnish");
+    let text = arg(a, 1, "Revontulet leiskuvat talven yllä.");
+    let body_name = arg(a, 2, "female");
+    let s = say_phrases(&finnish::to_phrases(text), body_name, false, Lang::Fi)?;
+    println!("{}", s.shown);
+    let file = wav_name(name);
+    ctx.write_wav(&file, &s.out)?;
+    println!("wrote {file}  {} s", fixed(s.out.len() as f64 / FS, 2));
+    Ok(())
+}
+
 /// Turkish text through its spelling rules and the phrase planner.
 /// `render turkish <out> ["Türkçe metin."] [body]`
 pub fn turkish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let name = arg(a, 0, "out/turkish");
     let text = arg(a, 1, "Merhaba, nasılsın?");
     let body_name = arg(a, 2, "male");
-    let s = say_phrases(&turkish::to_phrases(text), body_name)?;
+    let s = say_phrases(&turkish::to_phrases(text), body_name, false, Lang::Tr)?;
+    println!("{}", s.shown);
+    let file = wav_name(name);
+    ctx.write_wav(&file, &s.out)?;
+    println!("wrote {file}  {} s", fixed(s.out.len() as f64 / FS, 2));
+    Ok(())
+}
+
+/// Mandarin text (Han characters or toned pinyin) through its front end and the phrase planner,
+/// its tones drawn as pitch. `render mandarin <out> ["你好。"] [body]`
+pub fn mandarin(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+    let name = arg(a, 0, "out/mandarin");
+    let text = arg(a, 1, "你好，我是中国人。");
+    let body_name = arg(a, 2, "male");
+    let lex = if text.chars().any(is_han) { zh()? } else { MandarinLexicon::new() };
+    let s = say_phrases(&chimera::phonetics::speak::to_phrases(text, chimera::phonetics::syllables::Lang::En, &g2p()?, &chimera::phonetics::spanish::SpanishG2P::new(), &lex), body_name, false, Lang::En)?;
     println!("{}", s.shown);
     let file = wav_name(name);
     ctx.write_wav(&file, &s.out)?;
@@ -266,7 +328,10 @@ pub fn song(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let out_dir = arg(a, 0, "out/song");
     let body_name = arg(a, 1, "male");
     let b = body(body_name)?;
+    // the dictionaries once for every song (CMUdict was read again for each of them); the
+    // Mandarin lexicon only when a demo song has Han characters
     let g = g2p()?;
+    let zh_lex = if DEMO_SONGS.iter().any(|s| s.lyrics.chars().any(is_han)) { zh()? } else { MandarinLexicon::new() };
     let syl_text = |syl: &[Syllable]| {
         syl.iter()
             .map(|s| s.text.as_str())
@@ -275,23 +340,13 @@ pub fn song(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     };
 
     for song in DEMO_SONGS {
-        let syl = lyrics_to_syllables(song.lyrics, &g);
+        let syl = lyrics_in(song.lyrics, &g, &zh_lex, Lang::En);
         let octave = match body_name {
             "female" => song.octave.female,
             "child" => song.octave.child,
             _ => song.octave.male,
         };
-        let shift = octave * 12.0;
-        let notes: Vec<SungNote> = song
-            .notes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| SungNote {
-                midi: n[0] + shift,
-                beats: n[1],
-                syl: syl[i % syl.len()].clone(),
-            })
-            .collect();
+        let notes = demo_song_notes(song, &syl, octave * 12.0)?;
         let mut v = HumanVoice::new(FS, b, 2);
         v.set_source(&SourcePatch {
             f0: Some(midi_to_hz(notes[0].midi)),
@@ -567,15 +622,26 @@ pub fn notes(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let vibrato = j["vibrato"].as_f64().unwrap_or(35.0);
     let raw: Vec<[f64; 2]> = serde_json::from_value(j["notes"].clone()).map_err(|e| format!("notes: {e}"))?;
     // "syllables" sing what a language front end wrote; otherwise the lyrics go through the front
-    // ends, Latin script read as "lang" ("en", the default, or "tr")
+    // ends, Latin script read as "lang" ("en", the default, "tr" or "es"), with "dialect" for Spanish
     let syl: Vec<Syllable> = if j.get("syllables").is_some() {
+        // precomputed syllables carry their own sounds: `lang` and `dialect` are not read, so a
+        // file with "lang": "ko" (or null) renders as it did before Spanish existed
         serde_json::from_value(j["syllables"].clone()).map_err(|e| format!("syllables: {e}"))?
     } else {
         let lang = match j.get("lang") {
             None => Lang::En,
             Some(l) => serde_json::from_value(l.clone()).map_err(|e| format!("lang: {e}"))?,
         };
-        sung_lyrics(j["lyrics"].as_str().ok_or("lyrics missing")?, lang)?
+        // the dialect field belongs to Spanish lyrics; an English notes file may carry one and
+        // must render as it did on main
+        let dialect = match j.get("dialect").filter(|_| lang == Lang::Es) {
+            None => None,
+            Some(d) => {
+                let name = d.as_str().ok_or("dialect: expected a string")?;
+                Some(spanish_dialect(name)?)
+            }
+        };
+        sung_lyrics_dialect(j["lyrics"].as_str().ok_or("lyrics missing")?, lang, dialect)?
     };
     let sounding = raw.iter().filter(|n| n[0] > 0.0).count();
     if syl.len() != sounding {
@@ -940,4 +1006,107 @@ pub fn vowels(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     }
     ctx.write_wav(&wav_name(name), &out)?;
     Ok(())
+}
+
+/// Map a CLI dialect name to the Spanish engine preset.
+pub fn spanish_dialect(name: &str) -> Result<Dialect, String> {
+    chimera::phonetics::spanish::dialect_preset(name)
+        .ok_or_else(|| format!("unknown Spanish dialect {name:?}; have neutro, rioplatense, castellano"))
+}
+
+/// Split `render spanish` args into the positionals and the optional `--dialect name`. The flag may
+/// come before or after the text and body; stripping it keeps it from being read as either.
+fn spanish_args(a: &[String]) -> Result<(String, String, String, Dialect), String> {
+    let mut rest = Vec::new();
+    let mut dialect = NEUTRO;
+    let mut it = a.iter();
+    while let Some(x) = it.next() {
+        if x == "--dialect" {
+            dialect = spanish_dialect(it.next().ok_or("--dialect needs neutro, rioplatense, or castellano")?)?;
+        } else {
+            rest.push(x.clone());
+        }
+    }
+    let name = arg(&rest, 0, "out/spanish").to_string();
+    let text = arg(&rest, 1, "Hola, ¿cómo estás?").to_string();
+    let body_name = arg(&rest, 2, "male").to_string();
+    Ok((name, text, body_name, dialect))
+}
+
+/// Spanish text through its spelling rules and the selected dialect.
+/// `render spanish <out> ["Texto español."] [body] [--dialect ...]`
+pub fn spanish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+    let (name, text, body_name, dialect) = spanish_args(a)?;
+    let mut g = SpanishG2P::new();
+    g.set_dialect(dialect);
+    let s = say_phrases(&g.to_phrases(&text), &body_name, false, Lang::Es)?;
+    println!("{}", s.shown);
+    let file = wav_name(&name);
+    ctx.write_wav(&file, &s.out)?;
+    println!("wrote {file}  {} s", fixed(s.out.len() as f64 / FS, 2));
+    Ok(())
+}
+
+#[cfg(test)]
+mod spanish_cli_tests {
+    use super::{spanish_args, spanish_dialect};
+    use chimera::phonetics::spanish::{CASTELLANO, NEUTRO, RIOPLATENSE};
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn spanish_cli_dialects_match_engine_presets() {
+        assert_eq!(spanish_dialect("neutro").unwrap(), NEUTRO);
+        assert_eq!(spanish_dialect("rioplatense").unwrap(), RIOPLATENSE);
+        assert_eq!(spanish_dialect("castellano").unwrap(), CASTELLANO);
+        assert!(spanish_dialect("other").is_err());
+    }
+
+    #[test]
+    fn the_dialect_flag_after_the_positionals_does_not_become_the_body() {
+        // review: `render spanish out "alto" --dialect castellano` read the flag as the body
+        let (name, text, body, dialect) =
+            spanish_args(&args(&["out", "alto", "--dialect", "castellano"])).unwrap();
+        assert_eq!((name.as_str(), text.as_str(), body.as_str()), ("out", "alto", "male"));
+        assert_eq!(dialect, CASTELLANO);
+        // and before them it works too
+        let (name, text, body, dialect) =
+            spanish_args(&args(&["--dialect", "rioplatense", "out", "alto", "female"])).unwrap();
+        assert_eq!((name.as_str(), text.as_str(), body.as_str()), ("out", "alto", "female"));
+        assert_eq!(dialect, RIOPLATENSE);
+        // no flag: the neutro default, no words eaten
+        let (_, text, _, dialect) = spanish_args(&args(&["out", "alto"])).unwrap();
+        assert_eq!(text, "alto");
+        assert_eq!(dialect, NEUTRO);
+        assert!(spanish_args(&args(&["out", "--dialect"])).is_err());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_demo_song_whose_words_read_as_nothing_is_an_error_naming_it() {
+        // review of #157: with a lexicon that has no entry for its characters, 送别 read as no
+        // syllables and `render song` panicked dividing by their count
+        let song = DEMO_SONGS.iter().find(|s| s.name == "送别").expect("送别");
+        let syl = lyrics_in(song.lyrics, &EnglishG2P::new(), &MandarinLexicon::new(), Lang::En);
+        assert!(syl.is_empty());
+        let e = demo_song_notes(song, &syl, 0.0).unwrap_err();
+        assert!(e.contains("送别"), "{e}");
+    }
+
+    #[test]
+    fn every_demo_song_reads_with_the_dictionaries_loaded_once() {
+        let g = g2p().unwrap();
+        let lex = zh().unwrap();
+        for song in DEMO_SONGS {
+            let syl = lyrics_in(song.lyrics, &g, &lex, Lang::En);
+            let notes = demo_song_notes(song, &syl, 0.0).unwrap();
+            assert_eq!(notes.len(), song.notes.len(), "{}", song.name);
+        }
+    }
 }

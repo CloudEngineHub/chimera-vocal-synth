@@ -19,24 +19,29 @@ for tests and the `chimera` CLI.
    native speaker's check and must leave English unchanged.
 5. **The design language (the vector display) is settled**; the look within it can still evolve.
 6. **Nothing copyrighted in git**; MIT; a deterministic, real-time-safe engine.
-7. **Not now**: a DAW or sequencer, a light theme, multi-voice dialogue, translating the
+7. **The 3D head can be worn by a body** ([docs/rig.md](docs/rig.md)), for the videos people
+   make with the voice, posed by joint angles or moved by other tools' motion (Mixamo, BVH,
+   glTF): a small library, not animation software (no timeline, no renderer).
+8. **Not now**: a DAW or sequencer, a light theme, multi-voice dialogue, translating the
    interface (the voice speaks and sings many languages; the labels stay in English).
 
 ## What it does
 
 - **Play**: drag the tongue, lips and jaw in a live cutaway of the head; vowel pad, encoders,
   computer keyboard and Web MIDI.
-- **Speak**: English text (CMUdict with a letter-to-sound fallback), Turkish text (EN/TR) or
-  IPA, turned into gestures and prosody, with the gestural score and a consonant chart on screen.
-  In IPA mode a notice under the box lists the symbols and marks the voice doesn't say
-  (`chimera render speech` prints the same as warnings).
+- **Speak**: English text (CMUdict with a letter-to-sound fallback), Turkish, Spanish or Finnish
+  text, or IPA, turned into gestures and prosody, with the gestural score and a consonant chart on
+  screen. Latin-script language is chosen with one shared setting for Speak and Sing; Spanish has
+  Neutro, Rioplatense and Castellano presets. In IPA mode a notice under the box lists the symbols
+  and marks the voice doesn't say (`chimera render speech` prints the same as warnings).
 - **Sing**: type words and the **Sing** button sings them to a tune picked by its mood, each line
   fitted to a phrase of it (Tempo and Key on the Voice screen); **Record video** sings it again into a
   9:16 clip to share. The keys sing the same words a syllable at a time, legato or not, onto a
-  pitch roll; consonants land before the beat. Lyrics can be English, Turkish (chosen with EN/TR:
-  Latin script can't tell them apart), Korean (Hangul: one block per note, with Korean sound
-  rules) or Russian; each language is a front end
-  ([docs/language-front-ends.md](docs/language-front-ends.md)).
+  pitch roll; consonants land before the beat. Lyrics can be English, Turkish, Spanish or Finnish
+  (chosen with EN/TR/ES/FI: Latin script can't tell them apart), Korean (Hangul: one block per note,
+  with Korean sound rules), Japanese (kana, one mora per note) or Russian; each language is a front
+  end ([docs/language-front-ends.md](docs/language-front-ends.md)). Spanish supports neutral Latin
+  American, Rioplatense and Castilian presets.
 - **Beatbox**: pads and a step sequencer, every drum an articulatory gesture.
 - **Bestiary**: songbird (two-voice syrinx), seal, alligator and elephant.
 - **Duet** (`?show=<id>`): two 3D heads replay a pre-rendered song.
@@ -113,13 +118,16 @@ bun tools/musicxml-to-notes.ts score.mxl P1 --out p1.json   # a score's part →
   speakers, phone by phone (the TSP speech database).
 - [docs/russian.md](docs/russian.md): how Russian text is read, and what is approximate.
 - [docs/turkish.md](docs/turkish.md): how Turkish text is read: k, g and l, ğ, stress.
+- [docs/finnish.md](docs/finnish.md): how Finnish text is read: vowel calibration, diphthongs, quantity, clusters.
 - [docs/hill-climb/](docs/hill-climb/): the rules and log for tuning the voice one measured
   step at a time.
+- [docs/rig.md](docs/rig.md): the body rig the 3D head can be worn on.
 
 Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md). Agents: see [AGENTS.md](AGENTS.md).
 
 ## License
 
 [MIT](LICENSE). Bundled third-party files keep their own licenses: the CMU Pronouncing
-Dictionary ([public/data/CMUDICT-LICENSE.txt](public/data/CMUDICT-LICENSE.txt)) and the fonts
-([public/fonts/](public/fonts/)).
+Dictionary ([public/data/CMUDICT-LICENSE.txt](public/data/CMUDICT-LICENSE.txt)), the fonts
+([public/fonts/](public/fonts/)) and the body rig's mesh (CC0, MakeHuman and MPFB2:
+[docs/rig.md](docs/rig.md#provenance)).

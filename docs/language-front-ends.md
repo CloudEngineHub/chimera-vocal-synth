@@ -6,9 +6,11 @@ CHIMERA sings other languages in two halves, the usual split in speech synthesis
 lyrics ──► router ──► FRONT END ──► syllables ──► BACK END ──► sound
            (by script)  English: CMUdict         (IPA, with what     the planner, the airway,
                         Korean: Hangul rules      the language        the voice: the same for
-                        Mandarin: pinyin lexicon  decides: aspiration, every language
-                        Pinyin: typed with tones  consonant lengths)
+                        Japanese: kana rules      decides: aspiration, every language
+                        Mandarin: pinyin lexicon  consonant lengths)
+                        Pinyin: typed with tones
                         Russian: spelling rules
+                        Spanish: spelling rules
                         explicit syllables
 ```
 
@@ -28,17 +30,41 @@ Korean and Mandarin need (`ɕ ʑ tɕ dʑ tʂ dʐ ɥ`, step 3), aspiration as the
 | Latin | English | CMUdict (letter-to-sound until it loads) | `phonetics/english.rs`, `syllables.rs` |
 | Hangul | Korean | nothing: a block's letters are its sounds | `phonetics/korean.rs` |
 | Cyrillic | Russian | nothing: spelling rules, stress marked with an acute ([russian.md](russian.md)) | `phonetics/russian.rs` |
+| Kana | Japanese | nothing: kana are their sounds; no kanji ([Japanese](#japanese), below) | `phonetics/japanese.rs` |
 | Han | Mandarin | `public/data/mandarin.txt.gz` (208 KB, fetched when lyrics have Han characters) | `phonetics/mandarin.rs` |
 | Latin with tones | Mandarin as pinyin | nothing (checked against Mandarin's 411 syllables) | `phonetics/mandarin.rs` (`Pinyin`) |
 | Latin, when chosen | Turkish | nothing: spelling rules, stress by rule ([turkish.md](turkish.md)) | `phonetics/turkish.rs` |
+| Latin, when chosen | Spanish | nothing: spelling rules, written stress and dialect presets | `phonetics/spanish.rs` |
+| Latin, when chosen | Finnish | nothing: phonemic spelling rules, initial stress ([finnish.md](finnish.md)) | `phonetics/finnish.rs` |
 
 The router (`read_lyrics` in `syllables.rs`) sends each word to the front end whose script it is
 in, so a line can mix them (`我爱你 hello 빵야 nǐhǎo`). It also handles what every language
-shares: melisma marks (`-`, `~`), phrase punctuation (ASCII and full-width `，。！？`) and word ends.
+shares: melisma marks (`-` or `~` alone after a word, punctuation allowed after it: `star ~,`),
+phrase punctuation (ASCII and full-width `，。！？`) and word ends.
 
 Script can't tell Latin-script languages apart, so the player chooses which front end reads Latin
-script: English unless Turkish is chosen (`Lang` in `syllables.rs`; EN/TR in Speak and Sing).
-Toned pinyin and the other scripts are routed as before whichever is chosen.
+script: English unless Turkish, Spanish or Finnish is chosen (`Lang` in `syllables.rs`; EN/TR/ES/FI
+in Speak and Sing). Toned pinyin and the other scripts are routed as before whichever is chosen.
+
+Speak has its own router (`speak.rs`), since it reads free prose rather than lyrics: a line is split
+into script runs and each run goes to its reader. Han characters are Mandarin; other Latin words and
+numbers go to the chosen language's reader (Spanish with its dialect), with its timing (English
+words keep English speech's durations and stop aspiration beside Mandarin), and so does the
+punctuation they touch, past spaces (`1.923,5`, `− 3,05`, `womens’`). Toned pinyin counts only in a
+line of pinyin: a sentence whose every Latin word parses as toned pinyin, with two tones written
+(marks in either case, or numbers with 0 or 5 for the neutral tone: `nǐ hǎo`, `NǏ HǍO`,
+`ni3 ma0`, `Xī’ān`) or Han or kana beside it (`hǎo か`). One other word keeps them all with the
+chosen language, and so does one tone on its own, so `Māori`, `élan`, `He3` and `Dé` stay English.
+Text with no Mandarin is read by the chosen language's reader as before. A new script joins as
+another kind of run.
+
+Known limits of the router:
+- Two toned-looking words make a line of pinyin even when they aren't: `He3/He4` reads as Mandarin
+  (without Han, main reads "he three he four").
+- Han anywhere in a text changes how its separate Latin phrases are read: the text is split into
+  Mandarin's phrases, so `Kettu. 你好` loses Finnish's final-vowel cap, and `Hello\nWorld. 你好`
+  breathes at the newline where the text alone is one phrase.
+- Sing's lyric syntax comes along with the Mandarin front end: `你好 ~ 好` adds a vowel in Speak.
 
 Pinyin and English share the Latin alphabet, so a front end may **decline** a word it scanned
 (`FrontEnd::claims`). The others then read that word as they would without it, and the one that
@@ -46,8 +72,19 @@ declined can't claim a piece of it: `café` stays English's "caf" rather than "c
 "é". Characters no front end claims are skipped, as on main: `Zürich` sings "Z rich". Nothing after
 them is lost.
 
-`chimera syllables "<lyrics>" [en|tr]` prints what the front ends read, one JSON syllable per sung
-note: the quickest way to check a front end.
+`chimera syllables "<lyrics>" [en|tr|es|fi] [--dialect neutro|rioplatense|castellano]` prints what
+the front ends read, one JSON syllable per sung note: the quickest way to check a front end.
+`chimera render spanish <out> ["Texto español."] [body] [--dialect ...]` renders Spanish text
+without patching the source. A melody JSON can select the same route with `"lang": "es"` and
+`"dialect": "neutro|rioplatense|castellano"`.
+
+## Spanish
+
+Spanish uses spelling rules, written accents for stress and Spanish syllabification; it needs no
+dictionary. Speak and Sing share the selected language. When Spanish is selected, the three presets
+are Neutro (seseo, yeísmo, coda /s/ retained), Rioplatense (seseo, sheísmo, aspirated coda /s/) and
+Castellano (distinción, yeísmo, coda /s/ retained). The front end marks Spanish stops
+`aspirated: false` and applies word allophones before syllabification so singing receives them too.
 
 ## Korean
 
@@ -72,6 +109,78 @@ how long they aspirate (`vot`, voice onset time):
 Between voiced sounds a lax stop is voiced (아기 [agi]). Not modelled yet: the lower pitch that
 follows a lax stop (Seoul speakers rely on it as much as on aspiration; a start bend could carry
 it, untried) and the stiff voice of tense stops. A Korean speaker's ear is still wanted.
+
+## Japanese
+
+Hiragana, katakana (and half-width katakana) are read as they are written, with no dictionary:
+**kanji are not claimed.** A Han character goes to the Mandarin front end (a Chinese reading, or
+nothing when its lexicon isn't loaded) and the kana around it are sung, so type Japanese lyrics in
+kana, as most singing editors expect. Kana need no choice in the EN/TR/ES/FI setting (`Lang` only says
+what Latin script is); which language a Han text is waits for more language choices ("Not yet").
+
+**One mora is one note**, the convention of Japanese singing, so a note is the unit the song counts
+in and a lyric sets as many notes as it has morae:
+
+| Written | Sung as | Notes |
+|---|---|---|
+| きゃ しゃ ふぁ てぃ (a kana and its small kana) | one mora: き+ゃ is [kʲʰja] (the consonant palatalised), し+ゃ [ɕa] (it carries its own palatal), ふ+ぁ [ɸa] | 1 |
+| ー 〜 (also おお ああ きい, おう) | the vowel before it, held on a **melisma note** that continues it at the new pitch: とうきょう is to-(o) kyo-(o) | 1 each |
+| ん | a **hum**: the note's nucleus is the nasal of the sound after it, held for the whole note, and the note before closes into it (below) | 1 |
+| っ | the vowel before goes on into its note, which ends in the **long consonant** after it (below) | 1 |
+| a hyphen: おも-う | the kana after it starts a note of its own, read as it is written (the う of 思う is a syllable, not a long o) | |
+
+A vowel kana that repeats the vowel before it, or う after an o, is read as a long vowel: right for
+学校 がっこう and とうきょう, wrong for the う that is a syllable of its own (思う); the hyphen is
+the way to say so. い after an e is sung as it is written (先生 せんせい is se-n-se-i): singers
+sing the い, and a listener called the long e wrong.
+
+When a melody has more or fewer notes than the lyric has morae, nothing special happens in the
+front end: the app fits a lyric to a tune's phrases (`src/song/fit.ts`), splitting the longest note
+when there are too few or holding a syllable's vowel across several when there are
+too many. To hold a mora where the tune does, type ー (or the router's `~`, spaced) after it.
+
+- **ん** is a hum on [m] before p b m, [n] before t d n ts z ɾ tɕ dʑ ɲ, and [ŋ] before k g, a
+  vowel, a glide, a fricative and at the end of a word (one of the three nasals the planner closes
+  a rhyme onto), the note's nucleus for the whole note: with っ's silent [ʔ] (below), one of the
+  two places this front end writes a consonant as a nucleus. The planner times and voices a nasal over the note's length like a
+  vowel, and the rest (the app's fitting, the live keys) only copy a nucleus. The note before
+  closes into it the way a Mandarin rhyme closes onto its coda (`closing`): a short coda of the same
+  nasal, the vowel nasalised over its last 60 %, so かん on two notes is [kãŋ] [ŋ], one movement.
+  A second ん goes on with the hum. A listener compared this with the vowel going on into ん's note
+  and closing onto the nasal at its end, next to an ACE Studio singer (whose ん is a hum from the
+  beat), and chose the hum on long notes and short ones; the other way, かん on two beats was
+  heard as "ka...n". At 0.6 s a mora the hum had been heard as two sounds too: tempo decides. The
+  recogniser reads both ways alike.
+- **っ** is a mora, so a note: the vowel before goes on into it (a melisma note), and the consonant
+  after it is held 250 ms longer than a single one, out of that note (the planner shortens it when
+  the note is shorter). As no note, with the consonant twice its length (150 ms of closure), it was
+  not heard as a geminate inside a sung note: a listener called it wrong and the recogniser read
+  がっこう as 過去. Before a vowel, a glide, a tap, ん or the end of a word (あっ!) a glottal stop
+  cuts the note before and is held, silent, through っ's own note as its nucleus; at the start of a word there is
+  no note to go on from and it is dropped.
+- **Consonants:** し [ɕ], ち [tɕ], つ [ts], ふ [ɸ], ひ [ç], じ ぢ [dʑ], ず づ [z], に [ɲ], the ら行 a
+  tap [ɾ]. The ざ行 is the affricate [dz] at the start of a word and after ん, [z] between vowels.
+  **わ is [w]**: it is written [ɰ] (the lips compressed, not rounded), but the inventory's [ɰ] is
+  the tongue alone, and a listener heard it as ら. **う is the unrounded [ɯ]**, a vowel the
+  inventory already has (Korean's ㅡ). A yōon's consonant is palatalised (きゃ [kʲja]), except
+  two: ひゃ is [hʲja], h at the palate with its glide, because as [ça] the fricative was 36 dB under
+  the vowel at the start of a phrase (an ACE Studio singer's is 11-17); and ぎゃ's g is not
+  palatalised and has a 30 ms glide, because palatalised, the closure let the voice through 15-20
+  dB under the vowel (が's is silent). Both read better to the recogniser (ぎゅうにゅう ひゃくえん as
+  牛乳 00円, before ぎゅ乳 0円), but a listener still hears the ぎ and the ひ missing, at the start
+  of a phrase: the engine's h and ç there are 10-20 dB under ACE's, and a phrase-initial voiced
+  stop murmurs through its closure. Neither is the front end's to fix. Tried and not the cause:
+  the oral tube's first section dropping the frication source (#124's fix moves these onsets by
+  under 1 dB), a narrower or wider [ç] (0.06-0.3 cm²: within 4 dB), and the sung breath at full drive 60 ms earlier (the
+  ひ comes up 20 dB, but a vowel is heard before it).
+
+A listener who knows Japanese (not a native speaker) heard five versions and the points above
+marked "a listener" are theirs; the last two were heard next to ACE Studio's Japanese singers on
+the same notes. Listen at a natural tempo: at 0.6 s a mora every sound is drawn
+out and nothing sounds right, at 0.3 s the recogniser reads whole lines. Known and not fixed here: a k (and a つ) at the start of a
+phrase has almost no burst, so きょう can lose its k; it is the engine's stop, the same in every
+language. Next to ACE's singers the listener rated the long vowels, っ, ん, こんにちは and the
+lines with し ち つ ふ and the tap close; the yōon above are not.
 
 ## Mandarin
 
@@ -204,8 +313,9 @@ known to be wrong, with where it was measured:
   following the tone before it, and neighbouring tones leaning on each other, none of which a
   table of citation shapes has.
 - **Aspirated affricates** (q ch c) have a silent gap between the frication and the vowel.
-- **Rhythm is the notes'.** Nothing speaks Mandarin: Speak doesn't read it, and its timing and
-  intonation come with #48.
+- **Rhythm is the notes'.** In Sing; Speak reads Mandarin with its own vowel durations and the
+  tones drawn as pitch (`mandarin::SpokenPhrase`), without declination or tones leaning on their
+  neighbours yet.
 - **Live notes** (a key pressed, the plugin) don't sing the closing rhyme.
 
 ## The one format
@@ -223,7 +333,7 @@ Every front end writes the same thing, one sung syllable per sounding note:
   English's 50 ms). Each millisecond more or less than 50 moves the voice's return by a
   millisecond; the measured voice onset also depends on the place and the voice (the Korean table
   above: 45 asked gives 53–69 ms, 90 gives 96–110).
-- `nucleus`: one vowel, or a diphthong the planner knows. Falling ones (aɪ eɪ aʊ oʊ ɔɪ əʊ) hold
+- `nucleus`: one vowel, or a diphthong the planner knows (Japanese's ん is a nasal, held as a hum, and its っ before a vowel or at a word's end is a silent ʔ). Falling ones (aɪ eɪ aʊ oʊ ɔɪ əʊ) hold
   their first vowel and glide off at the note's end; rising ones (ia iɛ iɑ iʊ ua uo uɔ uɑ uə yɛ, with
   Mandarin's back u and ʊ: u̠a u̠ɔ u̠ɑ u̠ə iʊ̠, and er's əɝ aɝ) sing
   the first vowel as a quick glide of 50 ms that ends on the beat, after the initial consonant, so
@@ -254,6 +364,9 @@ Every front end writes the same thing, one sung syllable per sounding note:
   from a front vowel, forward and up for -n: what tells 安 from 昂 before the closure), and a
   phrase's last coda stays closed until the voice has faded. Unsaid: the off-glide holds the last
   20% of the note and the coda is a consonant after the vowel.
+- `offglideShare`: share of a sung diphthong's vowel spent on its second target (`0.05..=0.95`;
+  unsaid: `0.20`, English's falling diphthong hold). Finnish uses `0.45` for balanced closing
+  diphthongs and `0.60` for opening `ie uo yö`.
 - A melisma note is `"melisma": true` with the same nucleus; its coda moves to the run's last note.
 - `text` is what the lyrics panel and the piano roll show.
 - `wordEnd` and `phraseEnd` may be left out (false).
@@ -343,11 +456,12 @@ three of four comparisons.
 ## Not yet
 
 - **More language choices.** Routing by script can't tell German from English, or Cantonese and
-  Japanese from Mandarin, so Latin text is English unless it is toned pinyin or Turkish is chosen,
-  and Han characters are Mandarin. Each new Latin-script language joins `Lang`, the one language
-  setting (#40).
+  Japanese from Mandarin, so Latin text is English unless it is toned pinyin, Turkish, Spanish or
+  Finnish is chosen, and Han characters are Mandarin (which leaves a Japanese kanji nowhere to go
+  but Mandarin's reading). Each new Latin-script language joins `Lang`, the one language setting (#40).
 - **Bends on live notes:** a key pressed in Sing or a note from the plugin (`plan_note_on`) sings
   the note's pitch.
-- **Tones in speech:** Speak doesn't read Mandarin yet; the tones' contours and speech tuning come
-  next, from #48, onto this front end.
+- **Tones in speech:** Speak draws each tone's citation contour (`mandarin::tone_pitch`), the
+  neutral tone after the tone before it and the third tone's dip only at a phrase's end; declination
+  and neighbouring tones leaning on each other (#48) aren't drawn yet.
 - **IPA tone letters** (`˥˩`, #52) don't write bends yet.
