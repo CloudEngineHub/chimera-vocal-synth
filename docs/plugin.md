@@ -55,7 +55,9 @@ sets its bounds when the window changes. It scales the page by the monitor's DPI
 another scale for the editor (100 % on a 150 % monitor), so the zoom also undoes the difference. WebView2 puts the zoom back to 1 when a page loads (or reloads), so
 the page's request for the whole state marks it unset, and its next poll sets it again. wry serves the custom protocol as `http://chimera.localhost/`
 there, which the navigation handler allows. The screen that the window has to fit is the pointer's,
-because the host asks the size before there's a window.
+because the host asks the size before there's a window. wry never unregisters its window class, whose
+procedure is in the plugin's DLL, so opening the editor keeps the DLL loaded until the host exits: a host
+that unloads it between projects would crash at the next window (`tests/windows_reload.rs`).
 
 ## Linux
 
