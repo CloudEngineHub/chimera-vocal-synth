@@ -26,6 +26,18 @@ echo "::group::the zip's installer"
 extract out/CHIMERA-windows.zip "$tools/zip"
 installer "Install CHIMERA.cmd"
 installer "Install CHIMERA.cmd"
+# An update while a DAW has the VST3 loaded (here, its DLL held open) fails, and leaves both old
+# plugins whole. The old CLAP is marked.
+echo old >"$common/CLAP/CHIMERA.clap"
+(cd "$common/VST3" && find CHIMERA.vst3 -type f | sort) >"$tools/before"
+if powershell.exe -NoProfile -Command "\$dll = [IO.File]::Open('$(cygpath -w "$common/VST3/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3")', 'Open', 'Read', 'Read'); & '$(cygpath -w "$tools/zip/CHIMERA/Install CHIMERA.cmd")' -NoPause; \$code = \$LASTEXITCODE; \$dll.Close(); exit \$code"; then
+  echo "an update over a loaded plugin said it worked" >&2
+  exit 1
+fi
+(cd "$common/VST3" && find CHIMERA.vst3 -type f | sort) | diff "$tools/before" -
+grep -qx old "$common/CLAP/CHIMERA.clap" || { echo "a failed update replaced the CLAP" >&2; exit 1; }
+if ls -A "$common/CLAP" "$common/VST3" | grep '^\.CHIMERA'; then echo "a failed update left those behind" >&2; exit 1; fi
+installer "Install CHIMERA.cmd"
 cmp "$tools/zip/CHIMERA/CHIMERA.clap" "$common/CLAP/CHIMERA.clap"
 cmp "$tools/zip/CHIMERA/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3" "$common/VST3/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3"
 echo "::endgroup::"
