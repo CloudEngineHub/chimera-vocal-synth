@@ -17,7 +17,8 @@ use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_fact
 use clap_sys::host::clap_host;
 use clap_sys::version::CLAP_VERSION;
 use windows_sys::Win32::Foundation::FreeLibrary;
-use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::System::Memory::{MEM_RESERVE, PAGE_NOACCESS, VirtualAlloc};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
@@ -33,8 +34,8 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
 }
 
-/// Load the plugin, open its window for a moment, close it and unload the plugin.
-fn open_and_unload(path: &Path) {
+/// Load the plugin, open its window for a moment, close it and unload the plugin. Returns where it was loaded.
+fn open_and_unload(path: &Path) -> *mut c_void {
     let host = clap_host {
         clap_version: CLAP_VERSION,
         host_data: null_mut(),
@@ -79,6 +80,7 @@ fn open_and_unload(path: &Path) {
         (*plugin).destroy.unwrap()(plugin);
         entry.deinit.unwrap()();
         FreeLibrary(dll);
+        dll
     }
 }
 
@@ -86,17 +88,17 @@ fn open_and_unload(path: &Path) {
 #[ignore = "needs the built plugin in CHIMERA_CLAP: windows/ci.sh runs it"]
 fn the_window_opens_again_after_the_host_unloads_the_plugin() {
     let built = std::env::var_os("CHIMERA_CLAP").expect("CHIMERA_CLAP");
-    // two copies, so the second isn't loaded where the first was, which would hide the crash
     let folder = std::env::temp_dir().join(format!("chimera-reload-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let (first, second) = (folder.join("first.clap"), folder.join("second.clap"));
     for copy in [&first, &second] {
         std::fs::copy(&built, copy).unwrap();
     }
-    open_and_unload(&first);
-    // SAFETY: a name to look up
-    let kept = unsafe { !GetModuleHandleW(wide(&first).as_ptr()).is_null() };
-    println!("still loaded after the host let go of it: {kept}");
+    let at = open_and_unload(&first);
+    // Loaded where the first was, the second would have the same code at the same address, which hides the
+    // crash: take that address. (Taken already if the first is still loaded, as it should be.)
+    // SAFETY: only reserves memory
+    let taken = unsafe { VirtualAlloc(at, 4096, MEM_RESERVE, PAGE_NOACCESS) };
+    println!("the plugin was unloaded: {}", !taken.is_null());
     open_and_unload(&second);
-    assert!(kept, "the plugin was unloaded with wry's window class still calling into it");
 }
