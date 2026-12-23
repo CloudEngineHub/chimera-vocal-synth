@@ -48,6 +48,12 @@ rm "$common/CLAP/CHIMERA.clap"
 echo left >"$common/VST3/.CHIMERA.vst3.installing"
 blocked "$common/VST3/.CHIMERA.vst3.installing"
 grep -qx old "$common/CLAP/CHIMERA.clap"
+# A download that lost the VST3's DLL (half unzipped, or taken by an antivirus) replaces nothing.
+mv "$tools/zip/CHIMERA/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3" "$tools/dll"
+if installer "Install CHIMERA.cmd"; then echo "the installer said it worked without the VST3's DLL" >&2; exit 1; fi
+mv "$tools/dll" "$tools/zip/CHIMERA/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3"
+vst3_files | diff "$tools/vst3" -
+grep -qx old "$common/CLAP/CHIMERA.clap"
 installer "Install CHIMERA.cmd"
 cmp "$tools/zip/CHIMERA/CHIMERA.clap" "$common/CLAP/CHIMERA.clap"
 cmp "$tools/zip/CHIMERA/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3" "$common/VST3/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3"

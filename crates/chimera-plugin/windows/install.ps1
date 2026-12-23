@@ -49,9 +49,9 @@ if ($Uninstall) {
   Done 0
 }
 
-foreach ($p in $plugins) {
-  if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $p.Name))) {
-    Write-Host "This folder has no $($p.Name): nothing was installed. Unzip the whole download, then run this from its folder."
+foreach ($file in 'CHIMERA.clap', 'CHIMERA.vst3\Contents\x86_64-win\CHIMERA.vst3') {
+  if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $file))) {
+    Write-Host "This folder has no ${file}: nothing was installed. Unzip the whole download, then run this from its folder."
     Done 1
   }
 }
@@ -61,13 +61,15 @@ foreach ($p in $plugins) {
 # Windows can refuse to rename a plugin a DAW has loaded: that one stays as it was.
 $staged = @()
 try {
+  # an install cut off between the two renames left a plugin under its old name only
+  foreach ($p in $plugins) {
+    $old = Join-Path $p.Folder ".$($p.Name).old"
+    if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath (Join-Path $p.Folder $p.Name))) { Rename-Item -LiteralPath $old -NewName $p.Name }
+  }
   foreach ($p in $plugins) {
     New-Item -ItemType Directory -Force -Path $p.Folder | Out-Null
-    $dest = Join-Path $p.Folder $p.Name
     $new = Join-Path $p.Folder ".$($p.Name).installing"
     $old = Join-Path $p.Folder ".$($p.Name).old"
-    # an install cut off between the two renames left the plugin under its old name only
-    if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath $dest)) { Rename-Item -LiteralPath $old -NewName $p.Name }
     foreach ($left in $new, $old) { if (Test-Path -LiteralPath $left) { Remove-Item -LiteralPath $left -Recurse -Force } }
     $staged += $new
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $p.Name) -Destination $new -Recurse
