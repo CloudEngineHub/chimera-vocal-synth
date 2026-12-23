@@ -16,6 +16,11 @@ echo "::group::build"
 "$here/windows/build.sh" --package
 echo "::endgroup::"
 
+echo "::group::unloaded and loaded again"
+CHIMERA_CLAP=$(cygpath -w "$PWD/target/bundled/CHIMERA.clap") \
+  cargo test -p chimera-plugin --release --test windows_reload -- --ignored --nocapture
+echo "::endgroup::"
+
 # The zip's installer, run as a tester would (CI is already an administrator, so no prompt), twice:
 # onto nothing, then over itself. The host test below plays what it installed.
 common=$(cygpath -u "${COMMONPROGRAMFILES:-C:\\Program Files\\Common Files}")

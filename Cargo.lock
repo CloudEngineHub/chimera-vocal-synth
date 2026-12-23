@@ -244,6 +244,7 @@ name = "chimera-plugin"
 version = "0.2.3"
 dependencies = [
  "chimera",
+ "clap-sys",
  "clap-wrapper",
  "flate2",
  "nih_plug",
