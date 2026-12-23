@@ -570,12 +570,15 @@ Beatbox `Core::apply_artic` applies `beat_ready(body)` on the audio thread as pa
 ## Releases
 
 A tag `plugin-v<version>` (the version in `Cargo.toml`; `release.ts` refuses another) makes CI build,
-sign, notarise and test on each system as on any push. Only when both jobs pass does the `release` job
+sign, notarise and test on each system as on any push. Only when all three jobs pass does the `release` job
 (`publish.sh`) make a GitHub release, from the archives the jobs uploaded:
 
 - `CHIMERA-macos.zip` (`macos/release.sh`, which on a tag also requires the Developer ID signature
   and Apple's ticket on every bundle): a `CHIMERA` folder with the three bundles and
   `How to install.txt`.
+- `CHIMERA-windows.zip` (`windows/build.sh --package`): a `CHIMERA` folder with the CLAP, the VST3
+  bundle, the licences, `How to install.txt`, and `Install CHIMERA.cmd` and `Uninstall CHIMERA.cmd`,
+  which run `install.ps1`. Not signed.
 - `CHIMERA-linux.tar.gz` (`linux/build.sh --package`): a `CHIMERA` folder with the CLAP (one `.so`),
   the VST3 bundle, the licences and `How to install.txt`.
 - `SHA256SUMS`.
@@ -590,15 +593,12 @@ served from `public/`) reads the latest manifest (with JavaScript for Automation
 on Linux), checks the archive's SHA-256 and, on macOS, every bundle's signature before copying any,
 and installs into `~/Library/Audio/Plug-Ins` or `~/.clap` and `~/.vst3`, so it needs no password.
 `curl` doesn't quarantine what it downloads; the bundles are notarised for a browser's download.
-`install-test.sh` runs it on CI on both systems, against each build's own archive served as `file://`.
+`install-test.sh` runs it on CI on macOS and Linux, against each build's own archive served as `file://`.
 
-Windows isn't in a release yet. Its CI job makes `CHIMERA-windows.zip` (`windows/build.sh --package`): a
-`CHIMERA` folder with the CLAP, the VST3 bundle, the licences, `How to install.txt`, and `Install
-CHIMERA.cmd` and `Uninstall CHIMERA.cmd`, which run `install.ps1`. It installs into Common Files\CLAP
-and Common Files\VST3, where every Windows DAW looks, after asking for an administrator once; per-user
-folders would need none, but not every DAW scans them. `windows/ci.sh` runs it from the zip, twice, and
-the host test plays what it installed. For testers, the zip goes in a pre-release, which
-`releases/latest` skips.
+On Windows the zip's installer copies into Common Files\CLAP and Common Files\VST3, where every
+Windows DAW looks, after asking for an administrator once; per-user folders would need none, but not
+every DAW scans them. `windows/ci.sh` runs it from the zip, twice, and the host test plays what it
+installed.
 
 The Linux build is made on Ubuntu 22.04, so it needs glibc 2.35 at most: built on a newer system, the
 VST3 SDK's C++ calls glibc 2.38's `__isoc23_sscanf`, which Ubuntu 22.04 and Debian 12 lack. `linux/ci.sh`
@@ -606,7 +606,7 @@ fails a build that needs a newer glibc than the 2.35 the release promises. When 
 22.04 runners, the build moves to the oldest one left and the promise with it.
 
 To release: bump `version` in `Cargo.toml` if it has shipped, merge, then tag `main` and push the tag.
-If either system's job fails, nothing is released: fix it, delete the tag, and tag again.
+If any system's job fails, nothing is released: fix it, delete the tag, and tag again.
 
 ## Updating
 
@@ -692,4 +692,5 @@ if a dependency has no licence, or only a GPL one.
 - A full DSP reset (see Determinism).
 - A notice in the plugin when a new version exists, and a `.pkg` installer (needs a Developer ID
   Installer certificate). Releases, `install.sh` and signing are done on macOS.
+- Code signing on Windows.
 - One `Singer` for the browser too, replacing the TypeScript controller.

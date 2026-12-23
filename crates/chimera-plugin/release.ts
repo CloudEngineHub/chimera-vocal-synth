@@ -1,8 +1,10 @@
 /**
  * A release's SHA256SUMS and manifest.json, for whichever of the systems' archives are in the folder
- * (each made by its own job: macos/release.sh, linux/build.sh --package):
+ * (each made by its own job: macos/release.sh, windows/build.sh --package,
+ * linux/build.sh --package):
  *
  *   CHIMERA-macos.zip       a CHIMERA folder: CLAP, VST3, AU and a how-to
+ *   CHIMERA-windows.zip     a CHIMERA folder: CLAP, VST3, the licences, a how-to and an installer
  *   CHIMERA-linux.tar.gz    a CHIMERA folder: CLAP, VST3, the licences and a how-to
  *
  * manifest.json is what an installer needs (public/install.sh, or another tool): the version, each
@@ -49,6 +51,15 @@ const systems = {
       { format: "clap", path: "CHIMERA/CHIMERA.clap", install: "~/Library/Audio/Plug-Ins/CLAP" },
       { format: "vst3", path: "CHIMERA/CHIMERA.vst3", install: "~/Library/Audio/Plug-Ins/VST3" },
       { format: "au", path: "CHIMERA/CHIMERA.component", install: "~/Library/Audio/Plug-Ins/Components" },
+    ],
+  },
+  windows: {
+    file: "CHIMERA-windows.zip",
+    minimum_system: "10",
+    architectures: ["x86_64"],
+    bundles: [
+      { format: "clap", path: "CHIMERA/CHIMERA.clap", install: "%CommonProgramFiles%\\CLAP" },
+      { format: "vst3", path: "CHIMERA/CHIMERA.vst3", install: "%CommonProgramFiles%\\VST3" },
     ],
   },
   linux: {
