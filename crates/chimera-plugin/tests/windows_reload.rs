@@ -20,7 +20,7 @@ use windows_sys::Win32::Foundation::FreeLibrary;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Memory::{MEM_RESERVE, PAGE_NOACCESS, VirtualAlloc};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GW_CHILD, GetWindow, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 const ID: &CStr = c"com.github.jamesondh.chimera";
@@ -74,6 +74,7 @@ fn open_and_unload(path: &Path) -> *mut c_void {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+        assert!(!GetWindow(window, GW_CHILD).is_null(), "the editor made no window");
         gui.destroy.unwrap()(plugin);
         DestroyWindow(window);
 
@@ -101,4 +102,6 @@ fn the_window_opens_again_after_the_host_unloads_the_plugin() {
     let taken = unsafe { VirtualAlloc(at, 4096, MEM_RESERVE, PAGE_NOACCESS) };
     println!("the plugin was unloaded: {}", !taken.is_null());
     open_and_unload(&second);
+    // and the same file again, as a DAW does: still loaded, it starts again from where it was left
+    open_and_unload(&first);
 }
