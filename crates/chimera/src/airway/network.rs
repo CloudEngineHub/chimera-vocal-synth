@@ -232,11 +232,11 @@ pub struct AirwayNetwork {
     pub n_nodes: usize,
     pub p: Vec<f64>,
     /// current node area (cm²)
-    pub area: Vec<f64>,
+    area: Vec<f64>,
     area_target: Vec<f64>,
     area_step: Vec<f64>,
     /// current minimum (sub-section) area per node: drives kinetic losses and Reynolds numbers
-    pub amin: Vec<f64>,
+    amin: Vec<f64>,
     amin_target: Vec<f64>,
     amin_step: Vec<f64>,
     /// nodes with ≥3 connections get a compliance floor for leapfrog stability
@@ -263,7 +263,7 @@ pub struct AirwayNetwork {
     /// diagnostics: use the larger kinetic coefficient for both flow directions
     pub symmetric_kinetic: bool,
     /// current section length (cm)
-    pub dx: Vec<f64>,
+    dx: Vec<f64>,
     dx_target: Vec<f64>,
     dx_step: Vec<f64>,
     vol: Vec<f64>,
@@ -346,8 +346,7 @@ pub struct AirwayNetwork {
     /// A node whose area, minimum and length do not move in a block keeps what `step` derives from them, and a
     /// series branch between two such nodes keeps its element values: the same numbers, not computed again.
     /// Off: everything is derived on every step, as before (diagnostics; the samples are the same either way).
-    /// Geometry moves through the targets and `begin_block`: a value written straight into `area`, `amin` or `dx`
-    /// between two steps of a block is not seen at a held node until the next block.
+    /// Change geometry through the targets and begin_block so the cached values stay in sync.
     pub hold_geometry: bool,
     /// nodes whose geometry does not move in this block (`begin_block`)
     node_static: Vec<bool>,
@@ -355,7 +354,8 @@ pub struct AirwayNetwork {
     settled: bool,
     /// what the held values were derived with: the viscous factor, the closure threshold, the node area floor
     held_with: [f64; 3],
-    /// per series branch, from the step before: inertance, resistance, the two kinetic coefficients, and closed
+    /// per series branch, from the step before: effective area, inertance, resistance, the two kinetic coefficients, and closed
+    held_area: Vec<f64>,
     held_l: Vec<f64>,
     held_r: Vec<f64>,
     held_kf: Vec<f64>,
@@ -364,6 +364,21 @@ pub struct AirwayNetwork {
 }
 
 impl AirwayNetwork {
+    /// Current node areas (cm²).
+    pub fn area(&self) -> &[f64] {
+        &self.area
+    }
+
+    /// Minimum cross-sectional area per node (cm²).
+    pub fn amin(&self) -> &[f64] {
+        &self.amin
+    }
+
+    /// Current node lengths (cm).
+    pub fn dx(&self) -> &[f64] {
+        &self.dx
+    }
+
     pub fn new(fs: f64) -> Self {
         AirwayNetwork {
             fs,
@@ -448,6 +463,7 @@ impl AirwayNetwork {
             node_static: Vec::new(),
             settled: false,
             held_with: [0.0; 3],
+            held_area: Vec::new(),
             held_l: Vec::new(),
             held_r: Vec::new(),
             held_kf: Vec::new(),
@@ -632,6 +648,7 @@ impl AirwayNetwork {
         self.port_half = vec![false; b];
         self.node_static = vec![false; n];
         self.settled = false;
+        self.held_area = zf(b);
         self.held_l = zf(b);
         self.held_r = zf(b);
         self.held_kf = zf(b);
@@ -1000,6 +1017,7 @@ impl AirwayNetwork {
             let branch_area = &mut self.branch_area[..nb];
             let port_area = &mut self.port_area[..nb];
             let node_static = &self.node_static[..n];
+            let held_area = &mut self.held_area[..nb];
             let (held_l, held_r, held_kf, held_kb, held_closed) = (&mut self.held_l[..nb], &mut self.held_r[..nb], &mut self.held_kf[..nb], &mut self.held_kb[..nb], &mut self.held_closed[..nb]);
             let (port_area_step, port_len, port_half, port_slit, port_extra_r, port_kin, port_kex) = (&self.port_area_step[..nb], &self.port_len[..nb], &self.port_half[..nb], &self.port_slit[..nb], &self.port_extra_r[..nb], &self.port_kin[..nb], &self.port_kex[..nb]);
             for j in 0..nb {
@@ -1012,8 +1030,9 @@ impl AirwayNetwork {
                 let a_eff: f64;
                 if held && b_kind[j] == KIND_SERIES && node_static[a] && node_static[b] {
                     // both ends stand still: the branch is what it was on the step before
-                    a_eff = branch_area[j];
+                    a_eff = held_area[j];
                     if held_closed[j] {
+                        branch_area[j] = a_eff;
                         u_arr[j] = 0.0;
                         mom[j] = 0.0;
                         continue;
@@ -1028,6 +1047,7 @@ impl AirwayNetwork {
                     let ma = amin[a];
                     let mb = amin[b];
                     a_eff = if ma < mb { ma } else { mb };
+                    held_area[j] = a_eff;
                     if (if aa < ab { aa } else { ab }) < closed || a_eff < closed {
                         held_closed[j] = true;
                         u_arr[j] = 0.0;

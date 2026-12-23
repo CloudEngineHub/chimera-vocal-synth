@@ -66,7 +66,7 @@ fn tube(hold: bool, block: usize) -> Vec<u64> {
             net.ext_flow[t.first_node()] = if (b * block + i) % 400 < 40 { 200.0 } else { 0.0 };
             state.push(net.step().to_bits());
         }
-        state.extend(net.p.iter().chain(&net.u).chain(&net.area).chain(&net.branch_area).map(|x| x.to_bits()));
+        state.extend(net.p.iter().chain(&net.u).chain(net.area()).chain(&net.branch_area).map(|x| x.to_bits()));
     }
     state
 }
@@ -78,5 +78,28 @@ fn a_tube_half_still_and_half_moving_keeps_every_state() {
         assert!(held.iter().any(|&x| f64::from_bits(x).abs() > 1e-3), "nothing moved in the tube");
         let first = held.iter().zip(&derived).position(|(a, b)| a != b);
         assert_eq!(first, None, "block {block}: the states differ from this value on");
+    }
+}
+
+#[test]
+fn branch_area_is_output_even_when_geometry_is_held() {
+    fn sample(hold: bool, area: f64) -> (u64, Vec<f64>, Vec<f64>) {
+        let mut net = AirwayNetwork::new(96000.0);
+        let t = net.add_tube(TubeSpec::new("tract", 4, 2.0, Area::Uniform(area)));
+        net.add_radiation(t.last_node());
+        net.finalize();
+        net.hold_geometry = hold;
+        net.begin_block(32);
+        net.ext_flow[t.first_node()] = 200.0;
+        for _ in 0..16 {
+            net.step();
+        }
+        if hold {
+            net.branch_area.fill(123.0);
+        }
+        (net.step().to_bits(), net.branch_area, net.u)
+    }
+    for area in [3.0, 0.0] {
+        assert_eq!(sample(true, area), sample(false, area));
     }
 }
