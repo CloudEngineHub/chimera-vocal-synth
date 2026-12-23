@@ -65,6 +65,10 @@ instrument track.
 
 The plugins aren't signed yet, so Windows may say "Windows protected your PC" when you run the
 installer: click "More info", then "Run anyway". Or copy the two plugins into those folders yourself.
+Smart App Control, if it's on, may block them.
+
+If CHIMERA's window stays empty in your DAW, install Microsoft's WebView2 Runtime:
+https://developer.microsoft.com/microsoft-edge/webview2/
 
 To remove CHIMERA, close your DAW and double-click "Uninstall CHIMERA.cmd".
 

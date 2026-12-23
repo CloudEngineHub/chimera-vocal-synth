@@ -569,9 +569,9 @@ Beatbox `Core::apply_artic` applies `beat_ready(body)` on the audio thread as pa
 
 ## Releases
 
-A tag `plugin-v<version>` (the version in `Cargo.toml`; `release.ts` refuses another) makes CI build,
-sign, notarise and test on each system as on any push. Only when all three jobs pass does the `release` job
-(`publish.sh`) make a GitHub release, from the archives the jobs uploaded:
+A tag `plugin-v<version>` (the version in `Cargo.toml`; `release.ts` refuses another) makes CI build
+and test on each system as on any push, and sign and notarise on macOS. Only when all three jobs pass
+does the `release` job (`publish.sh`) make a GitHub release, from the archives the jobs uploaded:
 
 - `CHIMERA-macos.zip` (`macos/release.sh`, which on a tag also requires the Developer ID signature
   and Apple's ticket on every bundle): a `CHIMERA` folder with the three bundles and
@@ -597,8 +597,9 @@ and installs into `~/Library/Audio/Plug-Ins` or `~/.clap` and `~/.vst3`, so it n
 
 On Windows the zip's installer copies into Common Files\CLAP and Common Files\VST3, where every
 Windows DAW looks, after asking for an administrator once; per-user folders would need none, but not
-every DAW scans them. `windows/ci.sh` runs it from the zip, twice, and the host test plays what it
-installed.
+every DAW scans them. An update that fails, because a DAW has the old one loaded, puts the old ones
+back. `windows/ci.sh` runs it from the zip, over itself and over a loaded VST3, and the host test plays
+what it installed.
 
 The Linux build is made on Ubuntu 22.04, so it needs glibc 2.35 at most: built on a newer system, the
 VST3 SDK's C++ calls glibc 2.38's `__isoc23_sscanf`, which Ubuntu 22.04 and Debian 12 lack. `linux/ci.sh`
