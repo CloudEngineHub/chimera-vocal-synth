@@ -26,17 +26,28 @@ echo "::group::the zip's installer"
 extract out/CHIMERA-windows.zip "$tools/zip"
 installer "Install CHIMERA.cmd"
 installer "Install CHIMERA.cmd"
-# An update while a DAW has the VST3 loaded (here, its DLL held open) fails, and leaves both old
-# plugins whole. The old CLAP is marked.
+blocked() { # a file held open, as a DAW holds a loaded plugin: the installer has to fail
+  if powershell.exe -NoProfile -Command "\$f = [IO.File]::Open('$(cygpath -w "$1")', 'Open', 'Read', 'Read'); & '$(cygpath -w "$tools/zip/CHIMERA/Install CHIMERA.cmd")' -NoPause; \$code = \$LASTEXITCODE; \$f.Close(); exit \$code"; then
+    echo "the installer said it worked with $1 held open" >&2
+    exit 1
+  fi
+}
+vst3_files() { (cd "$common/VST3" && find CHIMERA.vst3 -type f -exec sha256sum {} + | sort); }
+vst3_files >"$tools/vst3"
+# With the VST3 loaded, an update leaves it whole. The CLAP goes first: the new one in place of a marked
+# one shows the update got as far as the VST3.
 echo old >"$common/CLAP/CHIMERA.clap"
-(cd "$common/VST3" && find CHIMERA.vst3 -type f | sort) >"$tools/before"
-if powershell.exe -NoProfile -Command "\$dll = [IO.File]::Open('$(cygpath -w "$common/VST3/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3")', 'Open', 'Read', 'Read'); & '$(cygpath -w "$tools/zip/CHIMERA/Install CHIMERA.cmd")' -NoPause; \$code = \$LASTEXITCODE; \$dll.Close(); exit \$code"; then
-  echo "an update over a loaded plugin said it worked" >&2
-  exit 1
-fi
-(cd "$common/VST3" && find CHIMERA.vst3 -type f | sort) | diff "$tools/before" -
-grep -qx old "$common/CLAP/CHIMERA.clap" || { echo "a failed update replaced the CLAP" >&2; exit 1; }
+blocked "$common/VST3/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3"
+vst3_files | diff "$tools/vst3" -
+cmp "$tools/zip/CHIMERA/CHIMERA.clap" "$common/CLAP/CHIMERA.clap"
 if ls -A "$common/CLAP" "$common/VST3" | grep '^\.CHIMERA'; then echo "a failed update left those behind" >&2; exit 1; fi
+# An install cut off between its two renames left the CLAP under its old name only. The next one, failing
+# before it replaces anything, puts it back.
+echo old >"$common/CLAP/.CHIMERA.clap.old"
+rm "$common/CLAP/CHIMERA.clap"
+echo left >"$common/VST3/.CHIMERA.vst3.installing"
+blocked "$common/VST3/.CHIMERA.vst3.installing"
+grep -qx old "$common/CLAP/CHIMERA.clap"
 installer "Install CHIMERA.cmd"
 cmp "$tools/zip/CHIMERA/CHIMERA.clap" "$common/CLAP/CHIMERA.clap"
 cmp "$tools/zip/CHIMERA/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3" "$common/VST3/CHIMERA.vst3/Contents/x86_64-win/CHIMERA.vst3"

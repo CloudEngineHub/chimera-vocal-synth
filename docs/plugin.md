@@ -597,9 +597,9 @@ and installs into `~/Library/Audio/Plug-Ins` or `~/.clap` and `~/.vst3`, so it n
 
 On Windows the zip's installer copies into Common Files\CLAP and Common Files\VST3, where every
 Windows DAW looks, after asking for an administrator once; per-user folders would need none, but not
-every DAW scans them. An update that fails, because a DAW has the old one loaded, puts the old ones
-back. `windows/ci.sh` runs it from the zip, over itself and over a loaded VST3, and the host test plays
-what it installed.
+every DAW scans them. A plugin it can't replace, because a DAW has it loaded, stays as it was.
+`windows/ci.sh` runs it from the zip, over itself and with the VST3's DLL held open, and the host test
+plays what it installed.
 
 The Linux build is made on Ubuntu 22.04, so it needs glibc 2.35 at most: built on a newer system, the
 VST3 SDK's C++ calls glibc 2.38's `__isoc23_sscanf`, which Ubuntu 22.04 and Debian 12 lack. `linux/ci.sh`

@@ -35,8 +35,8 @@ if (-not $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrat
 }
 
 if ($Uninstall) {
-  # and an old one an update couldn't delete
-  foreach ($dest in $plugins | ForEach-Object { (Join-Path $_.Folder $_.Name), (Join-Path $_.Folder ".$($_.Name).old") }) {
+  # and what an install couldn't delete, or was cut off before it could
+  foreach ($dest in $plugins | ForEach-Object { (Join-Path $_.Folder $_.Name), (Join-Path $_.Folder ".$($_.Name).old"), (Join-Path $_.Folder ".$($_.Name).installing") }) {
     if (Test-Path -LiteralPath $dest) {
       try { Remove-Item -LiteralPath $dest -Recurse -Force } catch {
         Write-Host "Couldn't remove $dest. Close your DAW, then run this again."
@@ -57,45 +57,43 @@ foreach ($p in $plugins) {
 }
 
 # Each new plugin is copied in beside the old one first, under a name no DAW scans. Only once every copy
-# has worked are the old ones renamed and the new ones moved into their places, and the old ones are
-# deleted last. Windows can refuse to rename a plugin a DAW has loaded: then the old ones go back.
+# has worked is each old one renamed, the new one renamed into its place, and the old one deleted.
+# Windows can refuse to rename a plugin a DAW has loaded: that one stays as it was.
 $staged = @()
-$moved = @()
 try {
   foreach ($p in $plugins) {
     New-Item -ItemType Directory -Force -Path $p.Folder | Out-Null
-    $s = Join-Path $p.Folder ".$($p.Name).installing"
-    foreach ($left in $s, (Join-Path $p.Folder ".$($p.Name).old")) {
-      if (Test-Path -LiteralPath $left) { Remove-Item -LiteralPath $left -Recurse -Force }
-    }
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $p.Name) -Destination $s -Recurse
-    $staged += $s
+    $dest = Join-Path $p.Folder $p.Name
+    $new = Join-Path $p.Folder ".$($p.Name).installing"
+    $old = Join-Path $p.Folder ".$($p.Name).old"
+    # an install cut off between the two renames left the plugin under its old name only
+    if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath $dest)) { Rename-Item -LiteralPath $old -NewName $p.Name }
+    foreach ($left in $new, $old) { if (Test-Path -LiteralPath $left) { Remove-Item -LiteralPath $left -Recurse -Force } }
+    $staged += $new
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $p.Name) -Destination $new -Recurse
     # downloaded files carry the internet's mark, which some hosts and Windows' checks hold against them
-    Get-ChildItem -LiteralPath $s -Recurse -File -Force | Unblock-File
+    Get-ChildItem -LiteralPath $new -Recurse -File -Force | Unblock-File
   }
   foreach ($p in $plugins) {
     $dest = Join-Path $p.Folder $p.Name
-    if (Test-Path -LiteralPath $dest) {
-      Rename-Item -LiteralPath $dest -NewName ".$($p.Name).old"
-      $moved += $p
+    $new = Join-Path $p.Folder ".$($p.Name).installing"
+    $old = Join-Path $p.Folder ".$($p.Name).old"
+    $had = Test-Path -LiteralPath $dest
+    if ($had) { Rename-Item -LiteralPath $dest -NewName ".$($p.Name).old" }
+    try { Rename-Item -LiteralPath $new -NewName $p.Name } catch {
+      if ($had) { Rename-Item -LiteralPath $old -NewName $p.Name }
+      throw
     }
-    Rename-Item -LiteralPath (Join-Path $p.Folder ".$($p.Name).installing") -NewName $p.Name
+    # a loaded CLAP can be renamed but not deleted: the next install or uninstall does that
+    if ($had) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
   }
 } catch {
   $why = $_.Exception.Message
-  foreach ($p in $moved) {
-    $dest = Join-Path $p.Folder $p.Name
-    if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
-    Rename-Item -LiteralPath (Join-Path $p.Folder ".$($p.Name).old") -NewName $p.Name
-  }
   foreach ($s in $staged) { if (Test-Path -LiteralPath $s) { Remove-Item -LiteralPath $s -Recurse -Force -ErrorAction SilentlyContinue } }
   Write-Host "Couldn't install: $why"
   Write-Host 'If your DAW is open with CHIMERA loaded, close it, then run this again.'
   Done 1
 }
-
-# a DAW can still have the old one loaded: what can't be deleted now, the next install or uninstall does
-foreach ($p in $moved) { Remove-Item -LiteralPath (Join-Path $p.Folder ".$($p.Name).old") -Recurse -Force -ErrorAction SilentlyContinue }
 
 Write-Host 'CHIMERA is installed:'
 foreach ($p in $plugins) { Write-Host "  $(Join-Path $p.Folder $p.Name)" }
