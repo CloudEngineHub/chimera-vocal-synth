@@ -42,7 +42,7 @@ fn a_200k_consonant_turkish_word_is_read_in_well_under_a_second() {
 /// vowel from the word's start at every suffix it found (#249).
 #[test]
 fn a_200k_letter_turkish_word_full_of_m_is_stressed_in_well_under_a_second() {
-    for (what, typed) in [("m… + a", "m".repeat(200_000) + "a"), ("ma…", "ma".repeat(100_000)), ("m… + amaz…", "m".repeat(100_000) + &"amaz".repeat(25_000))] {
+    for (what, typed) in [("m… + a", "m".repeat(200_000) + "a"), ("ma…", "ma".repeat(100_000)), ("m… + amaz…", "m".repeat(100_000) + &"amaz".repeat(25_000)), ("m… + amadı…", "m".repeat(100_000) + &"amadı".repeat(20_000))] {
         read_fast(what, typed.len(), || turkish::word(&typed, true).len());
     }
 }
