@@ -46,7 +46,7 @@ done
 case $(uname -s) in
   Darwin) system=macos ;;
   Linux) system=linux ;;
-  *) die "this installer is for macOS and Linux. A Windows build isn't released yet: https://chimera.audio/plugin/" ;;
+  *) die "this installer is for macOS and Linux. For Windows, download CHIMERA-windows.zip: https://chimera.audio/plugin/" ;;
 esac
 if [ $system = linux ]; then
   [ "$(uname -m)" = x86_64 ] || die "the Linux build is x86_64 only, and this is $(uname -m)"
