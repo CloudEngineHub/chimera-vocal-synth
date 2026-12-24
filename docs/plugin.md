@@ -59,6 +59,10 @@ because the host asks the size before there's a window. wry never unregisters it
 procedure is in the plugin's DLL, so opening the editor keeps the DLL loaded until the host exits: a host
 that unloads it between projects would crash at the next window (`tests/windows_reload.rs`).
 
+- **Known limit:** ACE Studio 2.1.9 crashed in `Qt6Core.dll`, with CHIMERA on another thread's stack,
+  about once in 8 fresh starts that opened a saved project with CHIMERA in it (#149). The cause isn't
+  known yet; reopening a project, or opening one after another, hasn't crashed.
+
 ## Linux
 
 The editor is the page in the user's web browser. Opening the plugin's window in the DAW starts a

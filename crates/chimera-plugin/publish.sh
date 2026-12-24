@@ -23,6 +23,7 @@ gh release create "$tag" "${archives[@]}" "$out/SHA256SUMS" "$out/manifest.json"
 
 - **macOS 11 or later** (Apple silicon and Intel): CLAP, VST3 and AU, signed and notarised.
 - **Windows 10 and 11** (x64): CLAP and VST3, not signed yet.
+  Known issue: ACE Studio 2.1.9 has crashed, about once in 8 fresh starts, when its first action opens a saved project with CHIMERA in it. Opening the project after another one has not crashed.
 - **Linux** (x86_64, glibc 2.35 or later): CLAP and VST3. The editor opens in your web browser.
 
 Install in a terminal, on macOS or Linux:
