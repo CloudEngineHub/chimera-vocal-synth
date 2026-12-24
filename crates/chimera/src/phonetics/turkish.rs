@@ -249,10 +249,10 @@ const AORIST_TAILS: &[&str] = &["", "sın", "sin", "sınız", "siniz", "lar", "l
 /// Where the leftmost pre-stressing suffix starts (a letter index), if any.
 fn pre_stressing(w: &[char]) -> Option<usize> {
     let n = w.len();
-    let has_vowel_before = |p: usize| w[..p].iter().any(|c| is_vowel_letter(*c));
+    let first_vowel = w.iter().position(|c| is_vowel_letter(*c));
     let mut best: Option<usize> = None;
     let mut take = |p: usize| {
-        if has_vowel_before(p) && best.is_none_or(|b| p < b) {
+        if first_vowel.is_some_and(|v| v < p) && best.is_none_or(|b| p < b) {
             best = Some(p);
         }
     };
@@ -263,8 +263,7 @@ fn pre_stressing(w: &[char]) -> Option<usize> {
         }
         // the negative -mA: "gelmiyor", "gelmedi", "gelmemiş", "gelmeyecek", "gelmemek", "gelmez"
         if w[p] == 'm' {
-            let tail: String = w[p..].iter().collect();
-            let aorist = (at(w, p, "maz") || at(w, p, "mez")) && AORIST_TAILS.contains(&&tail[3..]);
+            let aorist = (at(w, p, "maz") || at(w, p, "mez")) && AORIST_TAILS.iter().any(|t| w[p + 3..].iter().copied().eq(t.chars()));
             if at(w, p, "mIyor") || at(w, p, "mAdI") || at(w, p, "mAmIş") || at(w, p, "mAyAcAK") || at(w, p, "mAmAk") || aorist {
                 take(p);
             }
