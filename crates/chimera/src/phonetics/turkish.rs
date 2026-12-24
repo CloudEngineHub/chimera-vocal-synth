@@ -407,8 +407,12 @@ fn sung_syllables(typed: &str, phrase_initial: bool) -> Vec<Syllable> {
         })
         .collect();
     let mut voiced = vec![false; out.len()];
+    // the phones are in letter order, so their syllable only moves forward
+    let mut k = 0;
     for ph in &p.phones {
-        let k = starts.iter().rposition(|&a| a <= ph.letter).unwrap_or(0);
+        while starts.get(k + 1).is_some_and(|&a| a <= ph.letter) {
+            k += 1;
+        }
         // a note sets its own lengths
         let seg = Segment { dur: None, length: None, ..p.segment(ph) };
         if ph.syllable.is_some() {

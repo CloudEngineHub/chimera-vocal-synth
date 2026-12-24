@@ -46,3 +46,10 @@ fn a_200k_letter_turkish_word_full_of_m_is_stressed_in_well_under_a_second() {
         read_fast(what, typed.len(), || turkish::word(&typed, true).len());
     }
 }
+
+/// Every sung sound looked for its syllable from the word's end (#249).
+#[test]
+fn a_200k_letter_turkish_word_is_split_into_sung_syllables_in_well_under_a_second() {
+    let typed = "ba".repeat(100_000);
+    read_fast("ba… sung", typed.len(), || turkish::lyrics_to_syllables(&typed).len());
+}
