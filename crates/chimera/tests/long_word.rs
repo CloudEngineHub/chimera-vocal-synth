@@ -4,6 +4,7 @@
 //! before the fix and 0.01 s after (one desktop core, the test profile).
 use chimera::phonetics::Segment;
 use chimera::phonetics::durations::{SegInfo, klatt_durations};
+use chimera::phonetics::turkish;
 use std::time::Instant;
 
 #[test]
@@ -16,4 +17,23 @@ fn a_200k_letter_word_gets_its_durations_in_well_under_a_second() {
     eprintln!("durations for {} segments in {:.3} s", durs.len(), took);
     assert_eq!(durs.len(), segs.len());
     assert!(took < 1.0, "a 200 000-letter word took {took:.2} s");
+}
+
+/// A word that must take well under a second to read; before the fix it took many seconds.
+fn read_fast(what: &str, letters: usize, read: impl FnOnce() -> usize) {
+    let t = Instant::now();
+    let n = read();
+    let took = t.elapsed().as_secs_f64();
+    eprintln!("{what}: {n} out of {letters} letters in {took:.3} s");
+    assert!(n > 0 && took < 1.0, "{what}: {letters} letters took {took:.2} s");
+}
+
+/// Turkish fronts k, g and l by the nearest vowel, which was looked for from every consonant: a
+/// word of n consonants cost n² steps (#249).
+#[test]
+fn a_200k_consonant_turkish_word_is_read_in_well_under_a_second() {
+    let typed = "k".repeat(200_000) + "e";
+    read_fast("k… + e", 200_001, || turkish::word(&typed, true).len());
+    let fronted = turkish::word("kpkte", true);
+    assert_eq!(fronted[0].ipa, turkish::word("ke", true)[0].ipa, "a word-initial cluster is fronted by the first vowel after it");
 }

@@ -111,18 +111,16 @@ fn is_letter(c: char) -> bool {
     c.is_ascii_alphabetic() || "çğıöşüâîûÇĞİÖŞÜÂÎÛ".contains(c)
 }
 
-/// Whether the consonant letters `w[i..j]` are fronted: by the vowel right after them, else by
-/// the nearest vowel before them, else by the first vowel after them (a word-initial cluster).
-fn front_context(w: &[char], i: usize, j: usize) -> bool {
-    if let Some(&n) = w.get(j)
-        && is_vowel_letter(n)
-    {
-        return fronts_before(n);
+/// Whether consonant letters are fronted: by the letter right after them (`next`) if it is a vowel,
+/// else by the nearest vowel before them, else by the word's first vowel (a word-initial cluster).
+/// The caller carries the two vowels along: looking for them from every consonant took a word of n
+/// consonants n² steps.
+fn front_context(next: Option<char>, before: Option<char>, first: Option<char>) -> bool {
+    match (next.filter(|n| is_vowel_letter(*n)), before) {
+        (Some(n), _) => fronts_before(n),
+        (None, Some(p)) => is_front(p),
+        (None, None) => first.is_some_and(fronts_before),
     }
-    if let Some(&p) = w[..i].iter().rev().find(|c| is_vowel_letter(**c)) {
-        return is_front(p);
-    }
-    w[j.min(w.len())..].iter().find(|c| is_vowel_letter(**c)).is_some_and(|&n| fronts_before(n))
 }
 
 /// One sound of a word: the vowel's syllable (its vowel letter's ordinal), a duration for a long
@@ -138,12 +136,15 @@ struct Phone {
 
 fn letters_to_phones(w: &[char]) -> Vec<Phone> {
     let mut out = Vec::with_capacity(w.len() + 2);
+    let first = w.iter().copied().find(|c| is_vowel_letter(*c));
+    let mut before = None;
     let mut nv = 0usize;
     let mut i = 0;
     while i < w.len() {
         let c = w[i];
         if is_vowel_letter(c) {
             out.push(Phone { ipa: vowel_ipa(c), syllable: Some(nv), dur: None, long: false, letter: i });
+            before = Some(c);
             nv += 1;
             i += 1;
             continue;
@@ -168,7 +169,7 @@ fn letters_to_phones(w: &[char]) -> Vec<Phone> {
         let single = consonant_ipa(c, false).len() == 1;
         let long = single && w.get(i + 1) == Some(&c);
         let j = if long { i + 2 } else { i + 1 };
-        let sounds = consonant_ipa(c, front_context(w, i, j));
+        let sounds = consonant_ipa(c, front_context(w.get(j).copied(), before, first));
         if long {
             // the inherent duration the planner would give it (Klatt's table, else the inventory's)
             let single = inherent_ms(sounds[0]).map(|(inh, _)| inh / 1000.0).or_else(|| phoneme(sounds[0], BodyMix::MALE).map(|d| d.dur)).unwrap_or(0.08);
