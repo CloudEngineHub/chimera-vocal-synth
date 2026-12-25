@@ -446,7 +446,7 @@ impl CreatureVoice {
             let mean = &mut self.mean_acc[ti];
             if let Some(net) = self.sim.net() {
                 for k in 0..t.n {
-                    o.areas.push(net.area[t.first + k] as f32);
+                    o.areas.push(net.area()[t.first + k] as f32);
                     let m = mean[k] / c;
                     o.rms.push(sqrt(js_max(0.0, acc[k] / c - m * m)) as f32);
                 }
