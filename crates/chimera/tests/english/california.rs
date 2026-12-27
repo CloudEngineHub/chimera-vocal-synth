@@ -4264,14 +4264,18 @@ fn the_tongue_holds_across_nl_at_the_plugins_top_rate() {
             v.set_source(&SourcePatch::f0(default_f0(body)));
             v.schedule(&p.gestures);
             let mut last: Option<f64> = None;
+            let mut highest = f64::MIN;
             while v.clock < n.t1 + 0.03 {
                 v.render(&mut [0.; 32]);
                 let y = v.artic.x.tt_y;
+                highest = highest.max(y);
                 if v.clock >= n.t0 + 0.012 && let Some(prev) = last {
                     assert!((y - prev).abs() < 0.8, "{text} at {fs} Hz: tip moved {:.2} cm in 2 ms at {:.3} s", y - prev, v.clock);
                 }
                 last = Some(y);
             }
+            // the /n/ is really there: the tip reached the ridge
+            assert!(highest > 9.0, "{text} at {fs} Hz: the tip only reached {highest:.2}");
         }
     }
 }
@@ -4285,14 +4289,16 @@ fn a_blended_body_takes_the_jaw_half_way() {
         p.gestures.iter().filter(|g| g.label_str() == "ʃ").find_map(|g| g.targets.get(ArticKey::Jaw)).expect("a jaw target on ʃ")
     };
     let (female, child, half) = (jaw(BodyMix::new(1., 0.)), jaw(BodyMix::new(0., 1.)), jaw(BodyMix::new(1., 0.5)));
+    assert!(female - child > 0.05, "the female and child jaws should differ: {female} {child}");
     // the lift is linear in the female weight: half way in, half the lift (0.41, not 0.38)
     assert!((half - (female + child) / 2.).abs() < 1e-9, "jaw {half}, child {child}, female {female}");
 }
 
 #[test]
 fn california_leaves_nothing_denormal_in_the_silence_after() {
-    // its new state (relaxing walls, the fossa's end wall, the arches, the larynx pull, the fold
-    // stroke's carried jitter) must decay to zero like the rest, after a line and after a stop
+    // Its new state (relaxing walls, the fossa's end wall, the arches, the larynx pull) must reach
+    // zero, not linger as denormals, like the rest: watched every second for 30 s, after a line and
+    // after a stop mid-word, as tests/denormals.rs watches the performer's voice.
     let body = BodyMix::new(1., 0.);
     for fs in [16000., 48000.] {
         for stop in [false, true] {
@@ -4301,12 +4307,16 @@ fn california_leaves_nothing_denormal_in_the_silence_after() {
             v.set_source(&SourcePatch::f0(default_f0(body)));
             v.schedule(&plan.gestures);
             let speak = if stop { plan.end / 2. } else { plan.end + 0.3 };
-            v.render(&mut vec![0.; (speak * fs) as usize]);
+            let mut spoken = vec![0.; (speak * fs) as usize];
+            v.render(&mut spoken);
+            assert!(spoken.iter().any(|x| x.abs() > 0.01), "{fs} Hz: the line made no sound");
             if stop {
                 v.cancel_score();
             }
-            v.render(&mut vec![0.; (20. * fs) as usize]);
-            assert_eq!(v.denormal_states(), 0, "{fs} Hz, stopped {stop}");
+            for second in 1..=30 {
+                v.render(&mut vec![0.; fs as usize]);
+                assert_eq!(v.denormal_states(), 0, "{fs} Hz, stopped {stop}: denormal states {second} s later");
+            }
         }
     }
 }

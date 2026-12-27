@@ -83,7 +83,7 @@ export function ScoreView() {
     // Labels are placed after every gesture is drawn, row by row from left to right: a plan lists
     // its vowels before its consonants (California appends more after the exhale), so the order
     // gestures are drawn in is not the order their labels sit in.
-    const candidates: { r: number; text: string; x: number; half: number; x0: number; x1: number; y: number; color: string }[] = [];
+    const candidates: { r: number; text: string; x: number; half: number; y: number; color: string }[] = [];
     for (const g of plan.gestures) {
       if (g.targets.f0 !== undefined) continue;
       const r = rowOf(g);
@@ -101,17 +101,21 @@ export function ScoreView() {
       beam(ctx, p, ROWS[r].color, act > 0.05 ? 1.5 : 1.1, { alpha: act > 0.05 ? 0.6 + 0.4 * act : isVowel ? 0.42 : 0.75, hot: act > 0.5 });
       const lbl = g.label === "aspiration" || g.label === "voiceless" ? "OPEN" : g.label === "velum" ? "LOWERED" : g.label;
       if (!lbl) continue;
+      // only within its own trapezoid's foot, as on main (the letters stand taller than the
+      // trapezoid, so measuring at their tops would keep almost no label)
+      const y = yb - 4, x = (xa + xb) / 2, half = labelWidth(ctx, lbl, GESTURE) / 2;
+      if (x - half < x0 + 3 || x + half > Math.min(x1, right) - 3) continue;
       const color = core(ROWS[r].color);
-      candidates.push({ r, text: lbl, x: (xa + xb) / 2, half: labelWidth(ctx, lbl, GESTURE) / 2, x0, x1, y: yb - 4, color: isVowel && act < 0.05 ? mix(color, "#000000", 0.25) : color });
+      candidates.push({ r, text: lbl, x, half, y, color: isVowel && act < 0.05 ? mix(color, "#000000", 0.25) : color });
     }
-    // Gestures can overlap and their ramps need not be symmetric. Reserve each label on its row,
-    // inside its own trapezoid, then draw it above the lines of the neighbouring gestures.
-    candidates.sort((a, b) => a.x - a.half - (b.x - b.half));
+    // Gestures overlap, so labels that fit can still collide: on each row keep as many as fit
+    // side by side (taken by right edge, each 3 px clear of the last), then draw them above the
+    // lines of the neighbouring gestures.
+    candidates.sort((a, b) => a.x + a.half - (b.x + b.half));
     const lastLabel = ROWS.map(() => left);
     const labels: { text: string; x: number; y: number; color: string }[] = [];
     for (const c of candidates) {
-      if (c.x1 <= lastLabel[c.r] + 6) continue;
-      if (c.x - c.half < Math.max(c.x0, lastLabel[c.r]) + 3 || c.x + c.half > Math.min(c.x1, right) - 3) continue;
+      if (c.x - c.half < lastLabel[c.r] + 3) continue;
       lastLabel[c.r] = c.x + c.half;
       labels.push({ text: c.text, x: c.x, y: c.y, color: c.color });
     }

@@ -822,7 +822,7 @@ impl Context<'_> {
         // Hold both sides against the palate until the handoff.
         if c.ipa == "n" && self.right.is_some_and(|s| s.ipa == "l") && g.targets.has(TtY) {
             g.targets.set(Lateral, 0.);
-            // Capped like the tap's speed below: past 3.5 the tip overshoots on alternate
+            // Capped at the planner's trill speed, 3.5: past it the tip overshoots on alternate
             // 2 ms control steps (the plugin's rate goes to 3.0; the site's slider to 1.8).
             g.speed = Some((1.7 * speed).min(3.5));
             // Allow for travel after a wide vowel in fast "town looks".
