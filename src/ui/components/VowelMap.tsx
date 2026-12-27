@@ -3,7 +3,7 @@ import { usePhosphor } from "../usePhosphor.ts";
 import { engine } from "../../audio/AudioEngine.ts";
 import { currentRevision } from "../../audio/pluginBridge.ts";
 import { useStore } from "../store.ts";
-import { blendLog, sameBody, type BodyMix } from "../body.ts";
+import { blendLog, sameBody, tractLength, type BodyMix } from "../body.ts";
 import { useModel } from "../useModel.ts";
 import { VoiceModel } from "../analysis.ts";
 import { TEXT, V } from "../colors.ts";
@@ -20,7 +20,8 @@ export function VowelMap() {
   const dragging = useRef<number | null>(null);
   const range = () => {
     const b = useStore.getState().body;
-    const at = (male: number, female: number, child: number) => blendLog(b, { male, female, child });
+    // a shorter tract raises every formant (Female 2's /i/ F2 is 3,249 Hz), so the axes follow it
+    const at = (male: number, female: number, child: number) => blendLog(b, { male, female, child }) / tractLength(b);
     return { f1: [at(230, 280, 300), at(950, 1150, 1250)], f2: [at(700, 800, 900), at(2700, 3200, 3500)] };
   };
   const toXY = (F1: number, F2: number, w: number, h: number) => {
@@ -46,7 +47,9 @@ export function VowelMap() {
     if (!m) return;
     const st = useStore.getState();
     // vowel trapezoid guide, like a border on a map
-    const corners = [toXY(300, 2500, w, h), toXY(320, 850, w, h), toXY(720, 1050, w, h), toXY(780, 1650, w, h)];
+    // in Hz for a tract of length 1; a shorter tract's vowels (and the axes) sit higher by 1/length
+    const k = tractLength(st.body);
+    const corners = [toXY(300 / k, 2500 / k, w, h), toXY(320 / k, 850 / k, w, h), toXY(720 / k, 1050 / k, w, h), toXY(780 / k, 1650 / k, w, h)];
     beamPts(ctx, corners.map((p) => [p.x, p.y] as Pt), V.blueDim, 1, { close: true, alpha: 0.9 });
     const tele = engine.latest && sameBody(engine.latest.body, st.body) ? engine.latest : null;
     const a = tele ? VoiceModel.articFromArray(tele.t.artic) : st.artic;

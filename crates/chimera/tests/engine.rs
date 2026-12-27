@@ -2,7 +2,7 @@
 //! through `Engine`, and output independent of the host's block size with the sequencer playing,
 //! a body switch, schedules and releases at fixed absolute sample positions.
 mod common;
-use chimera::anatomy::human::{ArticKey, ArticPatch, BodyName};
+use chimera::anatomy::human::{ArticKey, ArticPatch, BodyMix, BodyName};
 use chimera::control::score::{Gesture, Targets};
 use chimera::engine::Engine;
 use chimera::phonetics::beatbox::{BeatStep, beat_ready, parse_beat};
@@ -87,7 +87,7 @@ fn output_does_not_depend_on_the_host_block_size() {
 }
 
 /// A held "ah" from the start button: two seconds at this output rate, its RMS over the second.
-fn held_voice_rms(fs: f64, body: BodyName) -> f64 {
+fn held_voice_rms(fs: f64, body: impl Into<BodyMix>) -> f64 {
     let mut e = Engine::new(fs);
     e.set_body(body);
     e.set_gate(1.0);
@@ -153,6 +153,19 @@ fn the_voice_holds_for_a_child_at_low_device_rates() {
     for fs in [8000.0, 16000.0, 22050.0, 32000.0] {
         let rms = held_voice_rms(fs, BodyName::Child);
         assert!(rms > 0.67 * reference && rms < 1.5 * reference, "child at {fs} Hz: RMS {rms:.3}, 48 kHz {reference:.3}");
+    }
+}
+
+#[test]
+fn the_voice_holds_at_either_end_of_the_tract_length_at_low_device_rates() {
+    // A voice preset's tract length (BodyMix::length) scales every section: the shortest, on a
+    // child, has the shortest sections of all; the longest, on a man, the most of them.
+    for body in [BodyMix::CHILD.with_length(BodyMix::LENGTH.0), BodyMix::MALE.with_length(BodyMix::LENGTH.1)] {
+        let reference = held_voice_rms(48000.0, body);
+        for fs in [8000.0, 16000.0, 22050.0, 32000.0] {
+            let rms = held_voice_rms(fs, body);
+            assert!(rms > 0.67 * reference && rms < 1.5 * reference, "{body:?} at {fs} Hz: RMS {rms:.3}, 48 kHz {reference:.3}");
+        }
     }
 }
 

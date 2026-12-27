@@ -209,7 +209,7 @@ function SingActions() {
         };
     // a clip waits for the last sound (the song this one replaces) to die away, or it opens on its tail
     const go = record ? async () => (await ready(), await engine.quiet()) : ready;
-    playTune(id, useStore.getState().body, go, hooks)
+    playTune(id, useStore.getState().body, go, hooks, useStore.getState().register)
       .catch(() => {})
       .finally(() => request.current === n && setPending(false));
   };

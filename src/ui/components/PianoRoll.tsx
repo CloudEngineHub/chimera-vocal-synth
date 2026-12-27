@@ -5,7 +5,7 @@ import { useStore } from "../store.ts";
 import { roll, tickSinging } from "../singing.ts";
 import { TEXT, V } from "../colors.ts";
 import { beam, beamPts, label, LABEL_MIN, labelWidth, type Pt, seg } from "../render/vector.ts";
-import { nearestBody } from "../body.ts";
+import { registerOf } from "../body.ts";
 
 /** pixels per second of voice time */
 const SPEED = 96;
@@ -29,7 +29,7 @@ export function PianoRoll() {
   const ref = usePhosphor(({ ctx, w, h, dt }) => {
     tickSinging();
     const s = st.current;
-    const body = useStore.getState().body;
+    const { body, register } = useStore.getState();
     const tele = engine.latest?.t;
     const clock = engine.voiceClock() ?? 0;
     // sung pitch, sampled as telemetry arrives; a new voice's clock starts again, on a new timeline
@@ -50,7 +50,7 @@ export function PianoRoll() {
       lo = Math.min(lo, n.midi);
       hi = Math.max(hi, n.midi);
     }
-    const want = lo <= hi ? (lo + hi) / 2 : KEY_CENTRE[nearestBody(body)];
+    const want = lo <= hi ? (lo + hi) / 2 : KEY_CENTRE[registerOf(body, register)];
     if (!Number.isFinite(s.centre)) s.centre = want;
     s.centre += (want - s.centre) * (1 - Math.exp(-dt / 0.6));
     const bottom = s.centre - SPAN / 2;

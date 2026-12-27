@@ -15,7 +15,8 @@ import { hasHan, lyricsToSyllables, type DialectPreset, type Lang, type Syllable
 import { planSong, planNoteOn, planNoteOff, planMelisma } from "../wasm/engine.ts";
 import { EXHALE_LABEL } from "../wasm/engine.ts";
 import type { Gesture } from "../wasm/types.ts";
-import { nearestBody, type BodyMix } from "./body.ts";
+import { registerOf, type BodyMix } from "./body.ts";
+import type { BodyName } from "../worklet/protocol.ts";
 import { isLatin, TUNES } from "../song/tunes.ts";
 import { fitSong, la } from "../song/fit.ts";
 
@@ -95,6 +96,9 @@ function kept(): { lyrics: string; lang: Lang; dialect: DialectPreset; tune: str
 }
 
 const atLoad = kept();
+/** Sing's vibrato depth on held vowels until the player (or a voice preset) changes it (cents) */
+export const DEFAULT_VIBRATO = 35;
+
 /** the player's words and their language while a demo song's are in the lyrics */
 let ownWords: { lyrics: string; lang: Lang } | null = null;
 
@@ -104,7 +108,7 @@ export const useSing = create<SingState>((set, get) => ({
   dialect: atLoad.dialect,
   syllables: lyricsToSyllables(atLoad.lyrics, atLoad.lang, atLoad.dialect),
   cursor: 0,
-  vibrato: 35,
+  vibrato: DEFAULT_VIBRATO,
   tune: atLoad.tune,
   tempo: atLoad.tempo,
   key: atLoad.key,
@@ -419,7 +423,7 @@ engine.onPlanned((m) => {
  * meanwhile), at the chosen tempo and key; empty lyrics sing it on "la". Resolves whether it is
  * singing. `hooks` follow the run: onStart only once nothing can cancel it before it's sent.
  */
-export async function playTune(id: string, body: BodyMix, ready?: () => Promise<void>, hooks: TuneHooks = {}): Promise<boolean> {
+export async function playTune(id: string, body: BodyMix, ready?: () => Promise<void>, hooks: TuneHooks = {}, register: BodyName | null = null): Promise<boolean> {
   const tune = TUNES.find((t) => t.id === id);
   if (!tune) return false;
   stopSinging();
@@ -438,7 +442,7 @@ export async function playTune(id: string, body: BodyMix, ready?: () => Promise<
   // read again: the dictionary may have arrived since the words were typed
   const own = lyricsToSyllables(st.lyrics, st.lang, st.dialect);
   const words = own.length ? own : lyricsToSyllables(la(tune), st.lang, st.dialect);
-  const shift = tune.octave[nearestBody(body)] * 12 + st.key;
+  const shift = tune.octave[registerOf(body, register)] * 12 + st.key;
   // a demo song's own words, unedited: a syllable to each note as written (as `chimera render song`)
   const { notes, from } =
     tune.lyrics !== undefined && st.lyrics === tune.lyrics && own.length

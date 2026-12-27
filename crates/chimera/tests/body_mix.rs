@@ -27,7 +27,7 @@ fn presets_are_exact_and_weights_sum_to_one() {
             assert!((w - 1.0).abs() < 1e-12);
         }
     }
-    assert_eq!(BodyMix::new(f64::NAN, 3.0), BodyMix { female: 0.0, child: 1.0 });
+    assert_eq!(BodyMix::new(f64::NAN, 3.0), BodyMix::CHILD);
 }
 
 #[test]
@@ -35,7 +35,31 @@ fn deserializes_from_a_name_or_a_mix() {
     let o: PlanOptions = serde_json::from_str(r#"{"body":"female","t0":0}"#).unwrap();
     assert_eq!(o.body, BodyMix::FEMALE);
     let o: PlanOptions = serde_json::from_str(r#"{"body":{"female":0.25,"child":0.5},"t0":0}"#).unwrap();
-    assert_eq!(o.body, BodyMix { female: 0.25, child: 0.5 });
+    assert_eq!(o.body, BodyMix::new(0.25, 0.5));
+    // a voice preset's tract length, kept (and clamped)
+    let o: PlanOptions = serde_json::from_str(r#"{"body":{"female":1,"child":0,"length":0.877},"t0":0}"#).unwrap();
+    assert_eq!(o.body, BodyMix::FEMALE.with_length(0.877));
+    let o: PlanOptions = serde_json::from_str(r#"{"body":{"female":1,"length":9},"t0":0}"#).unwrap();
+    assert_eq!(o.body.length, BodyMix::LENGTH.1);
+    // and written only when it isn't 1, so a plain body serializes as before
+    assert_eq!(serde_json::to_string(&BodyMix::FEMALE).unwrap(), r#"{"female":1.0,"child":0.0}"#);
+    assert_eq!(serde_json::to_string(&BodyMix::FEMALE.with_length(0.8)).unwrap(), r#"{"female":1.0,"child":0.0,"length":0.8}"#);
+}
+
+#[test]
+fn length_scales_only_the_tract() {
+    let short = BodyMix::FEMALE.with_length(0.877);
+    assert_eq!(short.preset(), Some(BodyName::Female));
+    assert_eq!(short.body(), chimera::anatomy::human::HumanBody { scale: BODY_FEMALE.scale * 0.877, ..BODY_FEMALE });
+    assert_eq!(vowel_artic("a", short), vowel_artic("a", BodyMix::FEMALE));
+    assert_eq!(default_f0(short), default_f0(BodyMix::FEMALE));
+    assert_eq!(BodyMix::FEMALE.with_length(f64::NAN), BodyMix::FEMALE);
+    // the engine keeps it, and a shorter tract has fewer sections
+    let mut e = Engine::new(48000.0);
+    let plain = e.set_body(BodyMix::FEMALE);
+    let info = e.set_body(short);
+    assert_eq!(info.body, short);
+    assert!(info.n_ph + info.n_or < plain.n_ph + plain.n_or, "{} + {} vs {} + {}", info.n_ph, info.n_or, plain.n_ph, plain.n_or);
 }
 
 #[test]
