@@ -289,7 +289,11 @@ fn reading(a: &[String]) -> Result<Reading<'_>, String> {
                 dialect = Some(args.next().ok_or("--dialect needs original or california")?.as_str());
             }
             "--dialect" => return Err("give --dialect only once".into()),
-            flag if flag.starts_with("--") => return Err(format!("unknown render text option {flag:?}")),
+            // a mistyped option is an error; text that merely starts with "--" ("--Wait, can you
+            // hear me?") is still the text, as it was before the option existed
+            flag if flag.len() > 2 && flag.starts_with("--") && flag[2..].bytes().all(|b| b.is_ascii_lowercase() || b == b'-') => {
+                return Err(format!("unknown render text option {flag:?}"));
+            }
             _ if positional.len() == 3 => return Err(format!("unexpected render text argument {arg:?}")),
             _ => positional.push(arg.as_str()),
         }
@@ -1141,9 +1145,12 @@ mod tests {
         let ca = Reading { name: "out/read", text: "Hello.", body_name: "female", california: true };
         assert_eq!(reading(&args("--dialect california out/read Hello. female")).unwrap(), ca);
         assert_eq!(reading(&args("out/read Hello. female --dialect california")).unwrap(), ca);
-        for bad in ["--dialect", "--dialect typo", "--unknown", "--dialect california --dialect original"] {
+        for bad in ["--dialect", "--dialect typo", "--unknown", "--dialet california", "--dialect california --dialect original"] {
             assert!(reading(&args(bad)).is_err(), "{bad}");
         }
+        // one argv element, as a shell passes quoted text
+        let quoted = ["out/take", "--Wait, can you hear me?", "female"].map(str::to_string);
+        assert_eq!(reading(&quoted).unwrap().text, "--Wait, can you hear me?");
     }
 
     #[test]
