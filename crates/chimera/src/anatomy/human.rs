@@ -326,27 +326,58 @@ impl BodyName {
 /// anatomy, the calibrated phoneme targets, the default pitch) blends with these weights; at a
 /// preset it is exactly that preset.
 ///
-/// Deserializes from a preset name (`"female"`) or `{ "female": f, "child": c }`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+/// `length` scales the blended tract (1 = the blend's own; [`BodyMix::LENGTH`] bounds it): a voice
+/// preset's longer or shorter tract on the same body. It leaves the weights, and everything
+/// planned from them, alone.
+///
+/// Deserializes from a preset name (`"female"`) or `{ "female": f, "child": c, "length": l }`
+/// (`length` optional); serializes `length` only when it isn't 1.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct BodyMix {
     pub female: f64,
     pub child: f64,
+    #[serde(skip_serializing_if = "is_unit")]
+    pub length: f64,
+}
+
+fn is_unit(x: &f64) -> bool {
+    *x == 1.0
+}
+
+impl Default for BodyMix {
+    fn default() -> BodyMix {
+        BodyMix::MALE
+    }
 }
 
 impl BodyMix {
-    pub const MALE: BodyMix = BodyMix { female: 0.0, child: 0.0 };
-    pub const FEMALE: BodyMix = BodyMix { female: 1.0, child: 0.0 };
-    pub const CHILD: BodyMix = BodyMix { female: 0.0, child: 1.0 };
+    pub const MALE: BodyMix = BodyMix { female: 0.0, child: 0.0, length: 1.0 };
+    pub const FEMALE: BodyMix = BodyMix { female: 1.0, child: 0.0, length: 1.0 };
+    pub const CHILD: BodyMix = BodyMix { female: 0.0, child: 1.0, length: 1.0 };
+    /// The tract length's range.
+    pub const LENGTH: (f64, f64) = (0.75, 1.25);
 
-    /// Clamped to 0..1 (non-finite values count as 0).
+    /// Clamped to 0..1 (non-finite values count as 0), at the blend's own tract length.
     pub fn new(female: f64, child: f64) -> BodyMix {
         let c = |x: f64| if x.is_finite() { clamp(x, 0.0, 1.0) } else { 0.0 };
-        BodyMix { female: c(female), child: c(child) }
+        BodyMix { female: c(female), child: c(child), length: 1.0 }
+    }
+
+    /// The same blend with its tract scaled by `length`, clamped to [`BodyMix::LENGTH`] (a
+    /// non-finite value counts as 1).
+    pub fn with_length(self, length: f64) -> BodyMix {
+        let length = if length.is_finite() { clamp(length, BodyMix::LENGTH.0, BodyMix::LENGTH.1) } else { 1.0 };
+        BodyMix { length, ..self }
+    }
+
+    /// Every field clamped into its range (what the engine builds from).
+    pub fn clamped(self) -> BodyMix {
+        BodyMix::new(self.female, self.child).with_length(self.length)
     }
 
     /// Weights of male, female and child (they sum to 1).
     pub fn weights(self) -> [(BodyName, f64); 3] {
-        let BodyMix { female: f, child: c } = BodyMix::new(self.female, self.child);
+        let BodyMix { female: f, child: c, .. } = BodyMix::new(self.female, self.child);
         [(BodyName::Male, (1.0 - c) * (1.0 - f)), (BodyName::Female, (1.0 - c) * f), (BodyName::Child, c)]
     }
 
@@ -375,8 +406,14 @@ impl BodyMix {
         self.weights().iter().fold(0.0, |acc, (b, w)| acc + w * f(*b))
     }
 
-    /// The blended anatomy (named after the nearest preset).
+    /// The blended anatomy (named after the nearest preset), its size scaled by `length`.
     pub fn body(self) -> HumanBody {
+        let mut body = self.blended();
+        body.scale *= self.clamped().length;
+        body
+    }
+
+    fn blended(self) -> HumanBody {
         if let Some(b) = self.preset() {
             return b.body();
         }
@@ -419,11 +456,16 @@ impl<'de> Deserialize<'de> for BodyMix {
                 female: f64,
                 #[serde(default)]
                 child: f64,
+                #[serde(default = "unit")]
+                length: f64,
             },
+        }
+        fn unit() -> f64 {
+            1.0
         }
         Ok(match Wire::deserialize(d)? {
             Wire::Name(s) => BodyMix::from(s.as_str()),
-            Wire::Mix { female, child } => BodyMix::new(female, child),
+            Wire::Mix { female, child, length } => BodyMix::new(female, child).with_length(length),
         })
     }
 }

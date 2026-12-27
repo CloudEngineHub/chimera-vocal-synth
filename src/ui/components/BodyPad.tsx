@@ -78,11 +78,14 @@ export function BodyPad() {
       onLostPointerCapture={end}
       onKeyDown={(e) => {
         const b = useStore.getState().body;
+        // a step is a blend of the three at their own tract length, as a drag gives (a voice
+        // preset's shorter tract doesn't carry over)
+        const { female, child } = b;
         const next =
-          e.key === "ArrowLeft" ? { ...b, female: q(b.female - STEP) }
-          : e.key === "ArrowRight" ? { ...b, female: q(b.female + STEP) }
-          : e.key === "ArrowUp" ? { ...b, child: q(b.child - STEP) }
-          : e.key === "ArrowDown" ? { ...b, child: q(b.child + STEP) }
+          e.key === "ArrowLeft" ? { female: q(female - STEP), child }
+          : e.key === "ArrowRight" ? { female: q(female + STEP), child }
+          : e.key === "ArrowUp" ? { female, child: q(child - STEP) }
+          : e.key === "ArrowDown" ? { female, child: q(child + STEP) }
           : e.key === "Home" ? PRESETS.male
           : null;
         if (!next) return;

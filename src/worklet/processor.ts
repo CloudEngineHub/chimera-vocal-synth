@@ -81,7 +81,10 @@ class ChimeraProcessor extends AudioWorkletProcessor {
   }
 
   private body(): BodyMix {
-    return { female: this.x.engine_body_female(this.h), child: this.x.engine_body_child(this.h) };
+    const body = { female: this.x.engine_body_female(this.h), child: this.x.engine_body_child(this.h) };
+    // the tract's length only when it isn't the blend's own (as the engine writes a body)
+    const length = this.x.engine_body_length(this.h);
+    return length === 1 ? body : { ...body, length };
   }
 
   private postReady(): void {
@@ -111,7 +114,7 @@ class ChimeraProcessor extends AudioWorkletProcessor {
     const x = this.x, h = this.h;
     switch (m.type) {
       case "body":
-        x.engine_set_body(h, m.body.female, m.body.child);
+        x.engine_set_body(h, m.body.female, m.body.child, m.body.length ?? 1);
         // the new voice starts with an empty score and its clock at zero: the rest would land late
         this.rest = null;
         this.postReady();
