@@ -52,9 +52,16 @@ are multiplied at the edges. WebView2 comes with Windows 10 and 11. It keeps its
 executable unless told otherwise, which a host in Program Files can't write to, so it's told
 `%LOCALAPPDATA%\CHIMERA\WebView2`. Unlike WKWebView it doesn't follow its parent's size, so `tick`
 sets its bounds when the window changes. It scales the page by the monitor's DPI, and a host may pick
-another scale for the editor (100 % on a 150 % monitor), so the zoom also undoes the difference. wry serves the custom protocol as `http://chimera.localhost/`
+another scale for the editor (100 % on a 150 % monitor), so the zoom also undoes the difference. WebView2 puts the zoom back to 1 when a page loads (or reloads), so
+the page's request for the whole state marks it unset, and its next poll sets it again. wry serves the custom protocol as `http://chimera.localhost/`
 there, which the navigation handler allows. The screen that the window has to fit is the pointer's,
-because the host asks the size before there's a window.
+because the host asks the size before there's a window. wry never unregisters its window class, whose
+procedure is in the plugin's DLL, so opening the editor keeps the DLL loaded until the host exits: a host
+that unloads it between projects would crash at the next window (`tests/windows_reload.rs`).
+
+- **Known limit:** ACE Studio 2.1.9 crashed in `Qt6Core.dll`, with CHIMERA on another thread's stack,
+  about once in 8 fresh starts that opened a saved project with CHIMERA in it (#149). The cause isn't
+  known yet; reopening a project, or opening one after another, hasn't crashed.
 
 ## Linux
 
@@ -568,13 +575,16 @@ Beatbox `Core::apply_artic` applies `beat_ready(body)` on the audio thread as pa
 
 ## Releases
 
-A tag `plugin-v<version>` (the version in `Cargo.toml`; `release.ts` refuses another) makes CI build,
-sign, notarise and test on each system as on any push. Only when both jobs pass does the `release` job
-(`publish.sh`) make a GitHub release, from the archives the jobs uploaded:
+A tag `plugin-v<version>` (the version in `Cargo.toml`; `release.ts` refuses another) makes CI build
+and test on each system as on any push, and sign and notarise on macOS. Only when all three jobs pass
+does the `release` job (`publish.sh`) make a GitHub release, from the archives the jobs uploaded:
 
 - `CHIMERA-macos.zip` (`macos/release.sh`, which on a tag also requires the Developer ID signature
   and Apple's ticket on every bundle): a `CHIMERA` folder with the three bundles and
   `How to install.txt`.
+- `CHIMERA-windows.zip` (`windows/build.sh --package`): a `CHIMERA` folder with the CLAP, the VST3
+  bundle, the licences, `How to install.txt`, and `Install CHIMERA.cmd` and `Uninstall CHIMERA.cmd`,
+  which run `install.ps1`. Not signed.
 - `CHIMERA-linux.tar.gz` (`linux/build.sh --package`): a `CHIMERA` folder with the CLAP (one `.so`),
   the VST3 bundle, the licences and `How to install.txt`.
 - `SHA256SUMS`.
@@ -589,7 +599,13 @@ served from `public/`) reads the latest manifest (with JavaScript for Automation
 on Linux), checks the archive's SHA-256 and, on macOS, every bundle's signature before copying any,
 and installs into `~/Library/Audio/Plug-Ins` or `~/.clap` and `~/.vst3`, so it needs no password.
 `curl` doesn't quarantine what it downloads; the bundles are notarised for a browser's download.
-`install-test.sh` runs it on CI on both systems, against each build's own archive served as `file://`.
+`install-test.sh` runs it on CI on macOS and Linux, against each build's own archive served as `file://`.
+
+On Windows the zip's installer copies into Common Files\CLAP and Common Files\VST3, where every
+Windows DAW looks, after asking for an administrator once; per-user folders would need none, but not
+every DAW scans them. A plugin it can't replace, because a DAW has it loaded, stays as it was.
+`windows/ci.sh` runs it from the zip, over itself and with the VST3's DLL held open, and the host test
+plays what it installed.
 
 The Linux build is made on Ubuntu 22.04, so it needs glibc 2.35 at most: built on a newer system, the
 VST3 SDK's C++ calls glibc 2.38's `__isoc23_sscanf`, which Ubuntu 22.04 and Debian 12 lack. `linux/ci.sh`
@@ -597,7 +613,7 @@ fails a build that needs a newer glibc than the 2.35 the release promises. When 
 22.04 runners, the build moves to the oldest one left and the promise with it.
 
 To release: bump `version` in `Cargo.toml` if it has shipped, merge, then tag `main` and push the tag.
-If either system's job fails, nothing is released: fix it, delete the tag, and tag again.
+If any system's job fails, nothing is released: fix it, delete the tag, and tag again.
 
 ## Updating
 
@@ -683,4 +699,5 @@ if a dependency has no licence, or only a GPL one.
 - A full DSP reset (see Determinism).
 - A notice in the plugin when a new version exists, and a `.pkg` installer (needs a Developer ID
   Installer certificate). Releases, `install.sh` and signing are done on macOS.
+- Code signing on Windows.
 - One `Singer` for the browser too, replacing the TypeScript controller.

@@ -1,4 +1,4 @@
-//! The creatures against the TypeScript engine: every call of every creature, pitched calls,
+//! The original creatures against the TypeScript engine: every call, pitched calls,
 //! parameter changes on a held gate, stops, initial parameters and a 96 kHz case, rendered in
 //! several block sizes (the output must not depend on them), plus telemetry snapshots and the
 //! valve sources sample by sample. Fixtures from `bun tools/golden/creatures.ts`.
@@ -8,6 +8,10 @@ use chimera::sources::syrinx::SyrinxLabia;
 use chimera::sources::valves::{Bubble, ClickTrain, LipReed, Whistle};
 use common::*;
 use serde_json::Value;
+use std::collections::BTreeSet;
+
+// These creatures follow the TypeScript catalogue and have no golden fixtures.
+const RUST_ONLY: &[&str] = &["cat", "spermwhale"];
 
 fn values(def: &chimera::creatures::CreatureDef, v: &Value) -> Vec<(usize, f64)> {
     v.as_object().unwrap().iter().map(|(k, x)| (def.param_index(k).unwrap_or_else(|| panic!("param {k}")), num(x))).collect()
@@ -171,15 +175,17 @@ fn assert_key_order(label: &str, json: &str, keys: &[&str]) {
 
 #[test]
 fn preview_telemetry_serialises_like_typescript() {
-    // the first call scenario of each creature captures the telemetry of a fresh voice
+    // Each -initial scenario captures the telemetry of a fresh voice.
     let scenarios = load("creatures");
-    let mut seen = 0;
+    let mut uncovered: BTreeSet<_> = CREATURES.iter().map(|def| def.id).collect();
+    assert_eq!(uncovered.len(), CREATURES.len(), "duplicate creature id");
     for s in scenarios.as_array().unwrap() {
         let name = s["name"].as_str().unwrap();
         if !name.ends_with("-initial") {
             continue;
         }
         let def = creature_by_id(s["creature"].as_str().unwrap()).unwrap();
+        assert!(uncovered.remove(def.id), "{name}: duplicate initial scenario");
         let mut v = CreatureVoice::new(def, num(&s["fsOut"]), &values(def, &s["initial"]));
         let mut t = v.new_telemetry();
         v.telemetry(&mut t);
@@ -187,21 +193,39 @@ fn preview_telemetry_serialises_like_typescript() {
         let text = serde_json::to_string(&t).unwrap();
         let got: Value = serde_json::from_str(&text).unwrap();
         assert!(same_json(&got, reference), "{name}: preview telemetry JSON\n{got}\n{reference}");
-        assert_key_order(name, &text, &["kind", "id", "params", "gate", "outRms", "clock", "tubes", "source", "call"]);
-        let params: Vec<&str> = def.params.iter().map(|p| p.key).collect();
-        assert_key_order(name, &text, &params);
-        seen += 1;
     }
-    assert_eq!(seen, CREATURES.len());
+    assert_eq!(uncovered, RUST_ONLY.iter().copied().collect(), "creatures without a TypeScript preview");
 }
 
 #[test]
 fn defs_serialise_like_typescript() {
     let u = load("creature-units");
-    let text = serde_json::to_string(&*CREATURES).unwrap();
+    let n = u["defs"].as_array().unwrap().len();
+    assert_eq!(CREATURES[n..].iter().map(|def| def.id).collect::<Vec<_>>(), RUST_ONLY);
+    let text = serde_json::to_string(&CREATURES[..n]).unwrap();
     let got: Value = serde_json::from_str(&text).unwrap();
     assert!(same_json(&got, &u["defs"]), "defs differ\n{got}\n{}", u["defs"]);
-    assert_key_order("def", &text, &["id", "name", "latin", "group", "blurb", "role", "oversample"]);
+}
+
+#[test]
+fn every_creature_serialises_in_contract_order() {
+    for def in CREATURES.iter() {
+        let text = serde_json::to_string(def).unwrap();
+        let mut keys = vec!["id", "name", "latin", "group", "blurb", "role", "oversample"];
+        if def.gate_times.is_some() {
+            keys.push("gateTimes");
+        }
+        keys.extend(["params", "calls"]);
+        assert_key_order(def.id, &text, &keys);
+
+        let mut v = CreatureVoice::new(def, 48000.0, &[]);
+        let mut t = v.new_telemetry();
+        v.telemetry(&mut t);
+        let text = serde_json::to_string(&t).unwrap();
+        assert_key_order(def.id, &text, &["kind", "id", "params", "gate", "outRms", "clock", "tubes", "source", "call"]);
+        let params: Vec<&str> = def.params.iter().map(|p| p.key).collect();
+        assert_key_order(def.id, &text, &params);
+    }
 }
 
 fn seq_check(label: &str, got: &[f64], reference: &Value) -> f64 {

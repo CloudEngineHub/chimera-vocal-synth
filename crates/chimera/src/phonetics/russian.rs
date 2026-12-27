@@ -9,7 +9,7 @@
 //! word boundaries, except that a preposition takes its voicing from the word after it
 //! (`word_before`).
 use super::inventory::phoneme;
-use super::syllables::{is_english_onset, syllabify_with, FrontEnd};
+use super::syllables::{listed_onset_len, syllabify_by_length, FrontEnd, ONSETS_EN};
 use super::{Segment, Syllable};
 use crate::anatomy::human::BodyMix;
 
@@ -220,7 +220,7 @@ pub fn word_before(input: &str, next: Option<&str>, reduce: bool) -> Vec<Segment
 
     // Voicing spreads backwards from an obstruent through the cluster before it (в does not
     // start it: твой keeps its t). The end of the word devoices, unless it's a preposition.
-    let after = if !proclitic {
+    let mut after = if !proclitic {
         After::Devoice
     } else {
         match next.and_then(|w| w.chars().find(|c| is_letter(*c))).and_then(|c| c.to_lowercase().next()) {
@@ -229,19 +229,24 @@ pub fn word_before(input: &str, next: Option<&str>, reduce: bool) -> Vec<Segment
             _ => After::Keep,
         }
     };
-    for i in (0..out.len()).rev() {
-        // the softness glide between two consonants doesn't block assimilation
-        let next = out[i + 1..].iter().find(|s| s.ipa != "j").map(|s| s.ipa.as_str());
-        let replacement = match next {
-            None if after == After::Keep => None,
-            None if after == After::Voice => voiced(&out[i].ipa),
-            None | Some("p" | "t" | "k" | "f" | "s" | "ʂ" | "ʃ" | "x" | "ts" | "tʃ") => devoiced(&out[i].ipa),
-            Some("b" | "d" | "g" | "z" | "ʐ") => voiced(&out[i].ipa),
-            _ => None,
+    for seg in out.iter_mut().rev() {
+        // A softness glide neither changes nor blocks the voicing of the next sound.
+        if seg.ipa == "j" {
+            continue;
+        }
+        let replacement = match after {
+            After::Keep => None,
+            After::Voice => voiced(&seg.ipa),
+            After::Devoice => devoiced(&seg.ipa),
         };
         if let Some(s) = replacement {
-            out[i].ipa = s.to_owned();
+            seg.ipa = s.to_owned();
         }
+        after = match seg.ipa.as_str() {
+            "p" | "t" | "k" | "f" | "s" | "ʂ" | "ʃ" | "x" | "ts" | "tʃ" => After::Devoice,
+            "b" | "d" | "g" | "z" | "ʐ" => After::Voice,
+            _ => After::Keep,
+        };
     }
     out
 }
@@ -256,9 +261,15 @@ fn lengthened(ipa: &str) -> Segment {
 /// vowel before it (се́р-дце, вой-ска́). A /j/ after a consonant (its softness glide, or the /j/
 /// after ь in се-мья́) goes with that consonant.
 pub fn is_onset(cluster: &[Segment]) -> bool {
-    let first = cluster.first().map(|s| s.ipa.as_str());
-    let consonants = cluster.iter().enumerate().filter(|(i, s)| *i == 0 || s.ipa != "j").count();
-    consonants == 1 || first.is_some_and(|c| !["ɾ", "ɫ", "l", "n", "m", "j"].contains(&c))
+    !cluster.is_empty() && onset_len(cluster) == cluster.len()
+}
+
+fn onset_len(cluster: &[Segment]) -> usize {
+    // Start at the first non-sonorant, or at the last consonant with just glides
+    // after it. A cluster of glides alone stays together.
+    let Some(last) = cluster.iter().rposition(|s| s.ipa != "j") else { return cluster.len() };
+    let start = cluster[..last].iter().position(|s| !matches!(s.ipa.as_str(), "ɾ" | "ɫ" | "l" | "n" | "m" | "j"));
+    cluster.len() - start.unwrap_or(last)
 }
 
 /// Split a written word into n chunks, each ending after a vowel (and its stress mark).
@@ -314,7 +325,9 @@ impl FrontEnd for Russian {
         let parts: Vec<&str> = tok.split('-').filter(|p| !p.is_empty()).collect();
         let mut syls: Vec<Syllable> = Vec::new();
         for part in &parts {
-            let sy = syllabify_with(&word(&part.to_lowercase(), false), |c| is_english_onset(c) || is_onset(c));
+            let sy = syllabify_by_length(&word(&part.to_lowercase(), false), |c| {
+                onset_len(c).max(listed_onset_len(c, ONSETS_EN))
+            });
             let spell: Vec<String> = if parts.len() > 1 {
                 let mut v = vec![part.to_string()];
                 v.extend(std::iter::repeat_n("~".to_string(), sy.len().saturating_sub(1)));

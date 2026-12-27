@@ -12,6 +12,7 @@ use nih_plug::prelude::ParentWindowHandle;
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+use windows_sys::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetCursorPos};
 use wry::dpi::{PhysicalPosition, PhysicalSize};
@@ -63,6 +64,11 @@ pub fn pointer(scale: f64) -> (f64, f64) {
     (at.x as f64 / scale, at.y as f64 / scale)
 }
 
+/// The host window's borders, left and right and at the bottom, which macOS windows don't have (logical
+/// pixels, with a little to spare). Without them REAPER kept its window on a 1024-wide screen by
+/// cutting 16 px off the editor's right side, grip included.
+const FRAME: (f64, f64) = (24.0, 24.0);
+
 /// A size that fits on the screen in use, host's window included, even below the usual minimum: a
 /// window hanging off the screen would have its grip there too. The screen is the pointer's: the
 /// editor is asked its size before it has a window, just after it was opened from there.
@@ -80,7 +86,7 @@ pub fn fit_screen((width, height): (u32, u32), scale: f64) -> (u32, u32) {
         info.rcWork
     };
     let (room_w, room_h) = ((room.right - room.left) as f64 / scale, (room.bottom - room.top) as f64 / scale);
-    (width.min(room_w.max(0.0) as u32).max(1), height.min((room_h - HOST_CHROME).max(0.0) as u32).max(1))
+    (width.min((room_w - FRAME.0).max(0.0) as u32).max(1), height.min((room_h - HOST_CHROME - FRAME.1).max(0.0) as u32).max(1))
 }
 
 pub fn after_build(webview: &WebView, size: (u32, u32)) {
@@ -110,7 +116,16 @@ pub fn follow(webview: &WebView, view: View, size: (u32, u32), scale: f64) {
 /// data. By default that's beside the host's executable, which a host in Program Files can't write to.
 pub struct Keep(#[allow(dead_code)] WebContext);
 
+/// Keep this DLL loaded until the host exits. wry's window class stays registered, with its procedure in
+/// here: a host that unloaded the plugin and loaded it again crashed on opening the editor.
+fn stay_loaded() {
+    let mut module = std::ptr::null_mut();
+    // SAFETY: an address in this DLL, as the flag says, and a handle to fill
+    unsafe { GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, stay_loaded as *const () as *const u16, &mut module) };
+}
+
 pub fn open(view: View, size: (u32, u32), scale: f64, bridge: Arc<Bridge>, webview: Rc<RefCell<Option<WebView>>>) -> Keep {
+    stay_loaded();
     let folder = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("CHIMERA").join("WebView2"));
     let mut context = WebContext::new(folder);
     let built = super::build(view, size, &bridge, Some(&mut context));

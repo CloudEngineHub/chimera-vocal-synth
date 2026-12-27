@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { inPlugin } from "../audio/pluginBridge.ts";
 import type { BodyMix } from "../wasm/types.ts";
-import { EnglishG2P, MandarinLexicon, finnishPhrases, turkishPhrases, type DialectPreset, type Lang, type Phrase } from "../wasm/engine.ts";
+import { EnglishG2P, MandarinLexicon, hasHan, isMandarinText, speakPhrases as readText, type DialectPreset, type Lang, type Phrase } from "../wasm/engine.ts";
 import { tokenizeIpa } from "../wasm/engine.ts";
 import { planPhrases, type Plan, type Segment } from "../wasm/engine.ts";
 import { engine } from "../audio/AudioEngine.ts";
@@ -97,32 +97,33 @@ export function speakPhrases(phrases: { segments: Segment[]; intonation?: "state
 }
 
 /**
- * Say text: IPA, or words read as `lang` (English unless said), after `ready` (e.g. audio startup)
- * resolves. Says nothing (null) if stopped meanwhile (the tab or the body changing) or asked to say
- * something else; a rebuild of the audio done meanwhile doesn't stop it.
+ * Say text: IPA, or words split into script runs, each read by its reader (Han characters and
+ * lines of toned pinyin as Mandarin, other Latin words as `lang`, English unless said), after
+ * `ready` (e.g. audio startup) resolves. Says nothing (null) if stopped meanwhile (the tab or the
+ * body changing) or asked to say something else; a rebuild of the audio done meanwhile doesn't
+ * stop it.
  */
 export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; dialect?: DialectPreset; body: BodyMix; rate: number; f0: number }, ready?: () => Promise<void>): Promise<SpokenPlan | null> {
   const token = ++speakToken;
   await ready?.();
   if (token !== speakToken || !text.trim()) return null;
+  const lang = o.lang ?? "en";
   let phrases: Phrase[];
+  // with Mandarin in it, English words carry English speech's rules on their own segments, and the
+  // rest of the plan is not English
+  let mandarin = false;
   if (o.ipa) phrases = ipaToPhrases(text);
-  else if (o.lang === "tr") phrases = turkishPhrases(text);
-  else if (o.lang === "fi") phrases = finnishPhrases(text);
   else {
-    if (o.lang !== "es") {
-      try {
-        await g2p.load();
-      } catch {
-        // dictionary unavailable: the letter-to-sound rules still work
-      }
-    }
-    // stopped or replaced while the dictionary loaded (the first time, a download)
+    mandarin = isMandarinText(text, lang);
+    // the dictionary unavailable, the letter-to-sound rules still work; the lexicon unavailable,
+    // Han characters aren't said
+    await Promise.all([lang === "en" || mandarin ? g2p.load().catch(() => {}) : null, mandarin && hasHan(text) ? zh.load().catch(() => {}) : null]);
+    // stopped or replaced while the dictionaries loaded (the first time, a download)
     if (token !== speakToken) return null;
-    phrases = g2p.toPhrases(text, o.lang ?? "en", o.dialect);
+    phrases = readText(text, lang, o.dialect);
   }
   if (!phrases.length) return null;
-  return speakPhrases(phrases, { ...o, englishSpeech: o.ipa || (o.lang ?? "en") === "en", lang: o.lang ?? "en" });
+  return speakPhrases(phrases, { ...o, englishSpeech: o.ipa || (!mandarin && lang === "en"), lang });
 }
 
 /** The player stops speech (Stop, the tab, the body): what is being said, and text still waiting. */

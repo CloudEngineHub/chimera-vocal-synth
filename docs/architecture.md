@@ -9,9 +9,9 @@ ambitious. Sophisticated throat, lips, tongue modeling. Different animals: human
 etc. Tonal and percussive (beatboxing). Beautiful visuals/diagrams, dynamic animations based on
 params."
 
-**Not built (yet):** the design's wider bestiary (only songbird, seal, alligator and elephant
-exist), the two-mass vocal folds, an IPA chart mode, the app-side EQ/reverb/limiter chain and
-in-app WAV export (the CLI renders WAVs; the app has a close-mic chain in WebAudio). Treat the
+**Not built (yet):** the design's wider bestiary (only songbird, seal, alligator, elephant, cat and
+sperm whale exist), the two-mass vocal folds, an IPA chart mode, the app-side EQ/reverb/limiter chain
+and in-app WAV export (the CLI renders WAVs; the app has a close-mic chain in WebAudio). Treat the
 code as the truth where this file disagrees.
 
 ## Overview
@@ -61,9 +61,9 @@ branching (nasal tract, sinuses, piriform fossae, two bronchi, vocal sacs, OEC).
   aware), plus an obstacle source at the lower incisors when a jet reaches them (sibilants).
   Aspiration is the same mechanism at the glottis.
 * Closure: branch area < ε ⇒ U = 0 (no leakage); node volumes floored for compliance.
-* Internal rate 96 kHz (adult human), 192 kHz (small birds/cats), 48 kHz allowed for
-  huge tracts; N chosen per anatomy so Δ ≥ c·T/0.95. Polyphase half-band decimation to
-  the output rate.
+* Internal rate 96 kHz (adult human; the cat too, never under 64 kHz for its 2 cm pharynx),
+  192 kHz (small birds), 48 kHz allowed for huge tracts; N chosen per anatomy so
+  Δ ≥ c·T/0.95. Polyphase half-band decimation to the output rate.
 * Cross-check: a frequency-domain chain-matrix model with the same loss terms computes
   H(f) for analysis, UI formant display, and as a test oracle for the FDTD.
 
@@ -196,6 +196,19 @@ and the commit history actually cite, and says where they cite nothing.
   VocalTractLab code or data is used.
 - **Songbird syrinx** (`sources/syrinx.rs`): the labial oscillator is what the code calls the
   Gardner–Mindlin normal form. The repo doesn't record which paper it came from.
+- **Sperm whale** clicks (`creatures/spermwhale.rs`) follow the [bent-horn model](https://www.frontiersin.org/journals/marine-science/articles/10.3389/fmars.2023.1264783/full)
+  with a separate waveguide for the oil-filled head. [Gordon (1991)](https://doi.org/10.1111/j.1469-7998.1991.tb04807.x)
+  relates body length to pulse spacing within a click. Each leg of the waveguide takes half
+  that interval.
+
+  For the spacing **between clicks**, the seven codas use
+  [`DominicaCodas.csv`](https://github.com/Project-CETI/sw-combinatoriality/blob/main/data/DominicaCodas.csv)
+  (8,719 codas), accompanying Sharma, Gero, Payne, Gruber, Rus, Torralba & Andreas,
+  [*Contextual and combinatorial structure in sperm whale vocalisations*](https://doi.org/10.1038/s41467-024-47221-8),
+  *Nature Communications* (2024). For each `CodaType`, we take the median of each of its
+  `nClicks − 1` interval columns (`ICI1`, `ICI2`, …) and round to the nearest millisecond.
+  For example, the 178 codas of type `8i` give gaps of 42, 48, 50, 49,
+  48, 49 and 59 ms, or 345 ms from the first click to the eighth.
 - **Voice-source defaults**, from the tuning log ([hill-climb/log.md](hill-climb/log.md)): the
   posterior glottal chink that stays open through closure follows Södersten & Lindestad (1990)
   (experiment 3); the 6 Hz default vibrato rate follows Prame (1994) (experiment 9). The log
@@ -222,6 +235,27 @@ Rayleigh–Plesset oscillators behind some creature sounds.
 - **The glottal area pulse** (`sources/glottis.rs`): parametric, with no published pulse model
   cited.
 - **The creatures' anatomy** (seal, alligator, elephant, songbird tract): no source recorded.
+- **The cat** (`creatures/cat.rs`). Measured: glottis to lips 80 mm (five cats; Weissengruber et
+  al. 2002, *J Anat*), the trachea 125 mm long with an 8.9 × 8.0 mm lumen (CT of 15 cats;
+  Zimmermann et al. 2023, *J Feline Med Surg*), the folds' 7.5 mm length (Herbst et al. 2023), the
+  jaw-shaped front 2.8–3.3 cm (five cats; Ekström et al. 2024, VIHAR). The tract matches Ekström et
+  al.'s tube model (narrowed F1/F2/F3 629/2707/5165 Hz against 602/2675/5105; open F1 1303 against
+  1305), and their 2 cm² area is an assumption there as here. The calls follow measured values:
+  meows 400–1200 Hz (Nicastro 2004), purr breaths of 585 ms out and 652 ms in at about 25 Hz with
+  the in-breath about 2 dB quieter (four cats; Schötz & Eklund 2011), growls 100–225 Hz over about
+  2.5 s, snarls 301–521 Hz, hisses 0.7 s centred near 1.1 kHz (Schötz 2015). Not measured: the
+  cross-sections, the nose (no cat nasal tract is described well enough to model), the purr's
+  glottal opening and cycle shape (no glottal imaging of purring exists), the breath pressures,
+  and the trill. The purr follows Remmers & Gautier (1972): the glottis shuts once a cycle and the
+  sound comes as it snaps open. Herbst et al. showed that excised cat larynges purr with no nerve
+  input, which this model doesn't include.
+- **The airway's turbulence noise** (`airway/network.rs`, `compute_noise`) is scaled by
+  √(96000/fs), which looks inverted for keeping noise power per Hz constant (that needs
+  √(fs/96000)); in theory that makes noise 1.5× louder in amplitude at a 64 kHz internal rate than
+  at 96 kHz. Measured on the cat's hiss (RMS amplitude): 0.034 at 64 kHz against 0.017 at 96 kHz,
+  2.0× (the noise feeds back on the flow's Reynolds number, so the response isn't linear); with the
+  cat's noise gains scaled by fs/96000, 0.0169 against 0.0167. The cat compensates on its own; the
+  network (shared with the human voice) is unchanged.
 - **Aalto University's speech modelling group.** Nothing in the code, docs or history mentions
   the group or its work, so we can't say CHIMERA builds on it. Physical vocal-tract models share
   a lot of ground, so the resemblance may not point to a borrowing.

@@ -1,7 +1,7 @@
 //! `chimera render …`: ports of `tools/render-{speech,text,song,beatbox,creature,vowels}.ts`.
 
 use crate::js::{fixed, num, pad_end, pad_start};
-use crate::{Ctx, FS, arg, body, body_mix, peak, repo_path, wav_name};
+use crate::{Ctx, FS, arg, body, body_mix, peak, wav_name};
 use chimera::analysis::lpc::{FormantOpts, estimate_formants};
 use chimera::anatomy::human::{ArticKey, BodyMix, N_ARTIC};
 use chimera::analysis::pitch::{YinOpts, yin_pitch};
@@ -39,27 +39,30 @@ fn render_blocks(v: &mut HumanVoice, out: &mut [f32]) {
     }
 }
 
+// The dictionaries are built in, so `chimera` runs without its checkout (`cargo install`, a copied
+// binary). Their licenses ask that the notice go with a copy: `chimera licenses` prints both.
+const CMUDICT_GZ: &[u8] = include_bytes!("../../../public/data/cmudict.txt.gz");
+pub const CMUDICT_LICENSE: &str = include_str!("../../../public/data/CMUDICT-LICENSE.txt");
+const MANDARIN_GZ: &[u8] = include_bytes!("../../../public/data/mandarin.txt.gz");
+pub const MANDARIN_LICENSE: &str = include_str!("../../../public/data/MANDARIN-PINYIN-LICENSE.txt");
+
+fn gunzip(gz: &[u8]) -> Result<String, String> {
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(gz).read_to_string(&mut text).map_err(|e| format!("a built-in dictionary: {e}"))?;
+    Ok(text)
+}
+
 /// The CMU dictionary (`public/data/cmudict.txt.gz`) loaded into a G2P.
 pub fn g2p() -> Result<EnglishG2P, String> {
-    let path = repo_path("public/data/cmudict.txt.gz");
-    let gz = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    let mut text = String::new();
-    flate2::read::GzDecoder::new(&gz[..])
-        .read_to_string(&mut text)
-        .map_err(|e| format!("{path}: {e}"))?;
     let mut g = EnglishG2P::new();
-    g.load_dict(&text);
+    g.load_dict(&gunzip(CMUDICT_GZ)?);
     Ok(g)
 }
 
 /// The Mandarin front end's lexicon (public/data/mandarin.txt.gz, from tools/build-mandarin.ts).
 pub fn zh() -> Result<MandarinLexicon, String> {
-    let path = repo_path("public/data/mandarin.txt.gz");
-    let gz = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    let mut text = String::new();
-    flate2::read::GzDecoder::new(&gz[..]).read_to_string(&mut text).map_err(|e| format!("{path}: {e}"))?;
     let mut l = MandarinLexicon::new();
-    l.load(&text);
+    l.load(&gunzip(MANDARIN_GZ)?);
     Ok(l)
 }
 
@@ -301,6 +304,21 @@ pub fn turkish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let text = arg(a, 1, "Merhaba, nasılsın?");
     let body_name = arg(a, 2, "male");
     let s = say_phrases(&turkish::to_phrases(text), body_name, false, Lang::Tr)?;
+    println!("{}", s.shown);
+    let file = wav_name(name);
+    ctx.write_wav(&file, &s.out)?;
+    println!("wrote {file}  {} s", fixed(s.out.len() as f64 / FS, 2));
+    Ok(())
+}
+
+/// Mandarin text (Han characters or toned pinyin) through its front end and the phrase planner,
+/// its tones drawn as pitch. `render mandarin <out> ["你好。"] [body]`
+pub fn mandarin(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+    let name = arg(a, 0, "out/mandarin");
+    let text = arg(a, 1, "你好，我是中国人。");
+    let body_name = arg(a, 2, "male");
+    let lex = if text.chars().any(is_han) { zh()? } else { MandarinLexicon::new() };
+    let s = say_phrases(&chimera::phonetics::speak::to_phrases(text, chimera::phonetics::syllables::Lang::En, &g2p()?, &chimera::phonetics::spanish::SpanishG2P::new(), &lex), body_name, false, Lang::En)?;
     println!("{}", s.shown);
     let file = wav_name(name);
     ctx.write_wav(&file, &s.out)?;

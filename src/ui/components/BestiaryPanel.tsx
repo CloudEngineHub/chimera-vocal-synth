@@ -10,7 +10,7 @@ import { Menu } from "./Controls.tsx";
 import { Chip, Screen } from "./Screen.tsx";
 import { EncoderPages, type EncoderPage } from "./Encoder.tsx";
 import { Spectrogram } from "./Spectrogram.tsx";
-import { CreatureTubes } from "./CreatureTubes.tsx";
+import { CreatureTubes, WhaleNose } from "./CreatureTubes.tsx";
 
 /** Thumbnail: the creature's outline in blue with its airway traced in amber. */
 const Thumb = memo(function Thumb({ def }: { def: CreatureDef }) {
@@ -22,8 +22,8 @@ const Thumb = memo(function Thumb({ def }: { def: CreatureDef }) {
   return (
     <svg className="thumb" viewBox={`${v.view.x0 - pad} ${-v.view.y1 - pad} ${vw + 2 * pad} ${vh + 2 * pad}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       <polygon points={pts(v.silhouette)} fill="none" stroke="var(--blue)" strokeWidth={stroke} strokeLinejoin="round" />
-      {v.tubes.map((t) => (
-        <polyline key={t.tube} points={pts(t.path)} fill="none" stroke="var(--amber)" strokeWidth={stroke * 0.9} strokeLinecap="round" strokeLinejoin="round" />
+      {[...v.tubes, ...(v.paths ?? [])].map((t) => (
+        <polyline key={"tube" in t ? t.tube : t.key} points={pts(t.path)} fill="none" stroke="var(--amber)" strokeWidth={stroke * 0.9} strokeLinecap="round" strokeLinejoin="round" />
       ))}
     </svg>
   );
@@ -135,9 +135,15 @@ export function BestiaryRight() {
       <Screen className="s-cparams" title="Controls">
         {def && <Params def={def} />}
       </Screen>
-      <Screen watch className="s-airway" title="Airway" sub="Each tube unrolled">
-        <CreatureTubes />
-      </Screen>
+      {def?.visual.paths?.length ? (
+        <Screen watch className="s-airway" title="Click path" sub="Inside the nose">
+          <WhaleNose def={def} />
+        </Screen>
+      ) : (
+        <Screen watch className="s-airway" title="Airway" sub="Each tube unrolled">
+          {def && <CreatureTubes def={def} />}
+        </Screen>
+      )}
       <Screen className="s-keys s-keys-compact" title="Keys" tools={<>{def && <KeysMode def={def} />}<MidiButton /></>}>
         <Keys />
       </Screen>

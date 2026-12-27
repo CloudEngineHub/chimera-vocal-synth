@@ -1363,6 +1363,10 @@ button.primary.large {
 }
 
 /* a creature's calls: several sound buttons side by side, the one sounding lit */
+.right-bestiary .act-row {
+  gap: 8px;
+}
+
 .act-call {
   min-height: 40px;
   padding: 8px 14px 8px 11px;
@@ -1371,6 +1375,10 @@ button.primary.large {
   letter-spacing: 0.08em;
   background: transparent;
   box-shadow: none;
+}
+
+.right-bestiary .act-call {
+  padding: 8px 10px 8px 8px;
 }
 
 .act-call .act-icon {
@@ -2615,14 +2623,17 @@ input[type="range"]::-moz-range-thumb {
   min-height: 80px;
 }
 
-/* the gallery is drawings that scale with the screen, laid over its body like a canvas */
+/* One column per creature. On phones the gallery wraps into rows of two. */
 .s-gallery .specimens {
-  position: absolute;
-  inset: 0;
-  padding: 4px 14px 12px;
+  flex: 1;
+  contain: size;
+  max-height: none;
+  padding: 4px 8px 8px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
 }
 
 .s-gallery .specimen {
@@ -2631,7 +2642,8 @@ input[type="range"]::-moz-range-thumb {
   gap: 2px;
   justify-items: center;
   min-height: 0;
-  padding: 6px;
+  padding: 4px 2px;
+  text-align: center;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 0;
@@ -2652,7 +2664,13 @@ input[type="range"]::-moz-range-thumb {
   width: 100%;
   height: 100%;
   min-height: 0;
+  margin: 0;
   filter: drop-shadow(0 0 2px rgba(79, 182, 242, 0.6));
+}
+
+.s-gallery .specimen-name,
+.s-gallery .specimen-latin {
+  padding: 0;
 }
 
 .s-gallery .specimen-name {
@@ -2717,7 +2735,9 @@ input[type="range"]::-moz-range-thumb {
     grid-template-areas: "act" "gallery" "cparams" "keys" "wf" "airway";
   }
   .s-gallery .specimens {
+    grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
   }
   .s-gallery .screen-body {
     min-height: 300px;
