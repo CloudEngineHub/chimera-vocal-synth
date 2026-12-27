@@ -3052,7 +3052,8 @@ were *The train leaves…* and *We got coffee at the little place…*.
 **On landing (2026-12-27).** The default voice changes only by the owner's ear, so the
 L-into-lip-closure correction and the shorter control step now apply only while a
 California line is spoken. CHIMERA's own voice and Sing render byte for byte as on
-`main` (24 spoken renders at 16, 24 and 48 kHz; the voice goldens unchanged). The two
+`main` (24 spoken and 14 sung renders at 16, 24 and 48 kHz with each rate's oversampling;
+the voice goldens unchanged). The two
 fixes for every voice wait for a listening test.
 
 **Review order.** `990f9ac` (engine and wire layout), `b747b3b` (reader and

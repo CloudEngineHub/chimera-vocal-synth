@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, existsSync } from "node:fs";
 import { writeGestures, writeSteps, scheduleRecords, LAYOUT_VERSION, CONTROL_KEYS, GESTURE_RECORD, MAX_BEAT_STEPS } from "../src/wasm/wire.ts";
 import type { Gesture } from "../src/wasm/types.ts";
+import { checkLayout } from "../src/wasm/chimera.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WASM = `${ROOT}target/wasm32-unknown-unknown/release/chimera_wasm.wasm`;
@@ -90,9 +91,17 @@ describe("wasm engine", () => {
     expect(GESTURE_RECORD).toBe(304);
     expect(CONTROL_KEYS.length).toBe(26);
     expect(LAYOUT_VERSION).toBe(3);
-    // the engine that reads them agrees (initChimera refuses one that doesn't)
+    // the engine that reads them agrees, and initChimera's check refuses one that doesn't: a
+    // module exporting only the two answers of the old layout (v1, 272-byte records)
     const x = instance() as unknown as Record<string, () => number>;
     expect([x.chimera_layout_version(), x.chimera_gesture_record_size()]).toEqual([LAYOUT_VERSION, GESTURE_RECORD]);
+    expect(() => checkLayout(x as unknown as WebAssembly.Exports)).not.toThrow();
+    const name = (s: string) => [s.length, ...new TextEncoder().encode(s)];
+    const exportsSection = [2, ...name("chimera_layout_version"), 0, 0, ...name("chimera_gesture_record_size"), 0, 1];
+    const code = [2, 4, 0, 0x41, 1, 0x0b, 5, 0, 0x41, 0x90, 0x02, 0x0b]; // i32.const 1; i32.const 272
+    const old = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 5, 1, 0x60, 0, 1, 0x7f, 3, 3, 2, 0, 0, 7, exportsSection.length, ...exportsSection, 10, code.length, ...code]);
+    const stale = new WebAssembly.Instance(new WebAssembly.Module(old), {}).exports;
+    expect(() => checkLayout(stale)).toThrow(/v1, 272 bytes/);
     const bytes = new ArrayBuffer(GESTURE_RECORD * 2);
     const g = { t0: 0.1, t1: 1.1, rampIn: 0.05, rampOut: 0.03, strength: 1, targets: { contact: 0.875, creak: 0.375, aspiration: 0.625, fauces: 0.75 }, label: "ɫ" };
     expect(writeGestures(bytes, 0, [g, g], 2)).toBe(2);

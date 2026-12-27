@@ -155,7 +155,9 @@ pub fn read(g: &EnglishG2P, text: &str, options: &PlanOptions) -> (Vec<Phrase>, 
             start = start.max(lead);
         }
         let opts = PlanOptions {
-            body: options.body,
+            // the reader's formulas take the axes as given; out-of-range or NaN axes from a
+            // Rust caller are clamped as the engine clamps them
+            body: options.body.clamped(),
             t0: start,
             f0: Some(options.f0.filter(|p| p.is_finite() && *p > 0.0).unwrap_or_else(|| crate::engine::default_f0(options.body))),
             rate: if quick { Some(rate.unwrap_or(1.) * 1.13) } else { rate },

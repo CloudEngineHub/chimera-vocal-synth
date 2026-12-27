@@ -35,16 +35,23 @@ export function initChimera(source?: BufferSource | string): Promise<void> {
     }
     if (WebAssembly.Module.imports(mod).length) throw new Error("engine: the wasm module must not have imports");
     const x = (await WebAssembly.instantiate(mod, {})).exports as unknown as ChimeraExports;
-    // The page writes gesture records the engine reads: a stale build would read them at the
-    // wrong stride, silently (the worklet runs this same module).
-    const version = (x.chimera_layout_version as Fn)(), size = (x.chimera_gesture_record_size as Fn)();
-    if (version !== LAYOUT_VERSION || size !== GESTURE_RECORD)
-      throw new Error(`engine: gesture records v${version}, ${size} bytes; the page writes v${LAYOUT_VERSION}, ${GESTURE_RECORD} bytes (rebuild with bun run wasm)`);
+    checkLayout(x);
     exports = x;
     module = mod;
   })();
   loading.catch(() => (loading = null)); // a failed load may be retried
   return loading;
+}
+
+/**
+ * The page writes gesture records the engine reads: a stale build would read them at the wrong
+ * stride, silently (the worklet runs the same module). Throws unless the engine's layout is the page's.
+ */
+export function checkLayout(x: WebAssembly.Exports | ChimeraExports): void {
+  const e = x as Record<string, unknown>;
+  const version = (e.chimera_layout_version as Fn)(), size = (e.chimera_gesture_record_size as Fn)();
+  if (version !== LAYOUT_VERSION || size !== GESTURE_RECORD)
+    throw new Error(`engine: gesture records v${version}, ${size} bytes; the page writes v${LAYOUT_VERSION}, ${GESTURE_RECORD} bytes (rebuild with bun run wasm)`);
 }
 
 export function chimeraReady(): boolean {

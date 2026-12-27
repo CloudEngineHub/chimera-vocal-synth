@@ -80,12 +80,11 @@ export function ScoreView() {
     if (end && end.t > T0) scale = Math.min(scale, (w - left - 12 - labelWidth(ctx, hz, HZ)) / (end.t - T0));
     const X = (t: number) => left + (t - T0) * scale;
     const now = planNow(sp);
-    const lastLabel = ROWS.map(() => left);
-    const labels: { text: string; x: number; y: number; color: string }[] = [];
-    // Left to right, so each row's labels are placed in time order: a plan lists all its vowels
-    // before its consonants, and California appends gestures after the phrase's exhale.
-    const inTime = [...plan.gestures].sort((a, b) => a.t0 - a.rampIn - (b.t0 - b.rampIn));
-    for (const g of inTime) {
+    // Labels are placed after every gesture is drawn, row by row from left to right: a plan lists
+    // its vowels before its consonants (California appends more after the exhale), so the order
+    // gestures are drawn in is not the order their labels sit in.
+    const candidates: { r: number; text: string; x: number; half: number; x0: number; x1: number; y: number; color: string }[] = [];
+    for (const g of plan.gestures) {
       if (g.targets.f0 !== undefined) continue;
       const r = rowOf(g);
       if (r < 0) continue;
@@ -101,14 +100,20 @@ export function ScoreView() {
       p.lineTo(x1, yb);
       beam(ctx, p, ROWS[r].color, act > 0.05 ? 1.5 : 1.1, { alpha: act > 0.05 ? 0.6 + 0.4 * act : isVowel ? 0.42 : 0.75, hot: act > 0.5 });
       const lbl = g.label === "aspiration" || g.label === "voiceless" ? "OPEN" : g.label === "velum" ? "LOWERED" : g.label;
-      // Gestures can overlap and their ramps need not be symmetric. Reserve the actual
-      // label on its row, then draw it above the lines of the neighbouring gestures.
-      if (!lbl || x1 <= lastLabel[r] + 6) continue;
-      const x = (xa + xb) / 2, half = labelWidth(ctx, lbl, GESTURE) / 2;
-      if (x - half < Math.max(x0, lastLabel[r]) + 3 || x + half > Math.min(x1, right) - 3) continue;
-      lastLabel[r] = x + half;
+      if (!lbl) continue;
       const color = core(ROWS[r].color);
-      labels.push({ text: lbl, x, y: yb - 4, color: isVowel && act < 0.05 ? mix(color, "#000000", 0.25) : color });
+      candidates.push({ r, text: lbl, x: (xa + xb) / 2, half: labelWidth(ctx, lbl, GESTURE) / 2, x0, x1, y: yb - 4, color: isVowel && act < 0.05 ? mix(color, "#000000", 0.25) : color });
+    }
+    // Gestures can overlap and their ramps need not be symmetric. Reserve each label on its row,
+    // inside its own trapezoid, then draw it above the lines of the neighbouring gestures.
+    candidates.sort((a, b) => a.x - a.half - (b.x - b.half));
+    const lastLabel = ROWS.map(() => left);
+    const labels: { text: string; x: number; y: number; color: string }[] = [];
+    for (const c of candidates) {
+      if (c.x1 <= lastLabel[c.r] + 6) continue;
+      if (c.x - c.half < Math.max(c.x0, lastLabel[c.r]) + 3 || c.x + c.half > Math.min(c.x1, right) - 3) continue;
+      lastLabel[c.r] = c.x + c.half;
+      labels.push({ text: c.text, x: c.x, y: c.y, color: c.color });
     }
     for (const l of labels) label(ctx, l.text, l.x, l.y, { ...GESTURE, color: l.color });
     // the pitch contour

@@ -92,7 +92,7 @@ pub(super) fn prepare_onset(plan: &mut Plan, speed: f64) {
     for g in &mut plan.gestures {
         if g.targets.has(ControlKey::BREATH) && g.t0 - g.ramp_in < breath {
             if g.label_str() == "breath" {
-                g.t0 = breath + g.ramp_in;
+                g.t0 = (breath + g.ramp_in).min(g.t1);
             } else {
                 g.ramp_in = (g.t0 - breath).max(0.003);
             }
@@ -822,7 +822,9 @@ impl Context<'_> {
         // Hold both sides against the palate until the handoff.
         if c.ipa == "n" && self.right.is_some_and(|s| s.ipa == "l") && g.targets.has(TtY) {
             g.targets.set(Lateral, 0.);
-            g.speed = Some(1.7 * speed);
+            // Capped like the tap's speed below: past 3.5 the tip overshoots on alternate
+            // 2 ms control steps (the plugin's rate goes to 3.0; the site's slider to 1.8).
+            g.speed = Some((1.7 * speed).min(3.5));
             // Allow for travel after a wide vowel in fast "town looks".
             g.t0 -= 0.006 * (speed - 1.).min(0.7);
             g.t1 = g.t1.max(c.t1);
@@ -1978,7 +1980,7 @@ impl Context<'_> {
                 {
                     // Leave another millimetre below the groove in the
                     // shorter adult tract. The closure has no jaw target.
-                    g.targets.set(Jaw, jaw + 0.12 * f * (1. - self.body.child));
+                    g.targets.set(Jaw, jaw + 0.12 * f);
                     g.targets.set(TtX, 6.03 + 0.21 * f).set(TtY, y - (0.274 + 0.178 * f));
                 }
             }
