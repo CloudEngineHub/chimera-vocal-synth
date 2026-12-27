@@ -101,10 +101,10 @@ export function ScoreView() {
       beam(ctx, p, ROWS[r].color, act > 0.05 ? 1.5 : 1.1, { alpha: act > 0.05 ? 0.6 + 0.4 * act : isVowel ? 0.42 : 0.75, hot: act > 0.5 });
       const lbl = g.label === "aspiration" || g.label === "voiceless" ? "OPEN" : g.label === "velum" ? "LOWERED" : g.label;
       if (!lbl) continue;
-      // only within its own trapezoid's foot, as on main (the letters stand taller than the
-      // trapezoid, so measuring at their tops would keep almost no label)
+      // only as wide as its own trapezoid's foot (a wider label ran over the sides and its
+      // neighbours), centred over the plateau
       const y = yb - 4, x = (xa + xb) / 2, half = labelWidth(ctx, lbl, GESTURE) / 2;
-      if (x - half < x0 + 3 || x + half > Math.min(x1, right) - 3) continue;
+      if (2 * half > x1 - x0 - 6) continue;
       const color = core(ROWS[r].color);
       candidates.push({ r, text: lbl, x, half, y, color: isVowel && act < 0.05 ? mix(color, "#000000", 0.25) : color });
     }
