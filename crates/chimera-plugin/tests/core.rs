@@ -3138,7 +3138,7 @@ fn play_after_a_pause(vibrato: f32, rate: f32) -> (Vec<f64>, f64, f64) {
     let p = VoiceParams { vibrato, vibrato_rate: rate, ..VoiceParams::default() };
     let note = |sleep: bool| {
         let shared = Shared::default();
-        let settings = Settings::default();
+        let settings = Settings { mode: Mode::Play, ..Default::default() };
         let prepared = Prepared::of(&settings, &shared);
         shared.restart(fs);
         let mut c = Core::new(fs, &settings, &prepared, p, &shared);
