@@ -79,9 +79,10 @@ can lose both Ts while each word still has a time span. The web API is
    **Gestural score**, follow the glottis and pitch rows together to see
    how the source changes at the end of a sentence.
 5. **At the back of the mouth**, the `fauces` target brings the side walls
-   inward during speech. The back of the tongue flattens as it lowers.
-   In “I see the bag,” compare the round tongue in *see* with the flatter
-   one in *bag*. The stretch eases when the tip or body rises to make a
+   inward during speech. The back of the tongue flattens as it lowers,
+   rounder in *see* than in *bag* in “I see the bag” (the face views
+   draw the tongue from the articulators alone, so they don't show this
+   flattening; the sound has it). The stretch eases when the tip or body rises to make a
    seal. Air pressure behind the seal pushes the walls back out. In “a
    good day” this leaves more room for air from the lungs during the D.
    Look at the cross sections in **Tube** to see the width change.

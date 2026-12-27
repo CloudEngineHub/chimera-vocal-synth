@@ -17,16 +17,18 @@ import { V } from "../colors.ts";
 import { engine } from "../../audio/AudioEngine.ts";
 import { inPlugin } from "../../audio/pluginBridge.ts";
 
+const CALIFORNIA_EXAMPLE = "We could grab coffee on the way home.";
 const EXAMPLES: Record<Lang, string[]> = {
   en: [
-    "We could grab coffee on the way home.",
-    "Wait, did you just say you got a new job?",
-    "I put the blue bag in the back of the van.",
-    "Hey, I thought you were coming over after work. Do you still want to go?",
     "Hello. Can you hear me?",
     "She sells sea shells by the sea shore.",
     "Every sound here is air moving through a throat.",
     "The quick brown fox jumps over the lazy dog.",
+    // written for California English (the ?voice=california link opens on the first)
+    "We could grab coffee on the way home.",
+    "Wait, did you just say you got a new job?",
+    "I put the blue bag in the back of the van.",
+    "Hey, I thought you were coming over after work. Do you still want to go?",
   ],
   tr: ["Merhaba, nasılsın?", "Bugün hava çok güzel.", "Türkçe konuşabiliyor musun?", "Şu köşe yaz köşesi, şu köşe kış köşesi."],
   es: ["Hola. ¿Me oyes?", "El rápido zorro marrón salta sobre el perro perezoso.", "Cada sonido es aire que pasa por una garganta.", "En medio de la guerra, el país luchaba por mantener un caldo caliente."],
@@ -195,7 +197,7 @@ export function SpeakRight() {
       // Returning from Sing must honour the player's language even when
       // the page was opened with the California shortcut.
       if (preview) useSpeech.setState({ openInEnglish: false });
-      edit({ text: EXAMPLES[lang][0], ipa: false, rate: 1 });
+      edit({ text: preview ? CALIFORNIA_EXAMPLE : EXAMPLES[lang][0], ipa: false, rate: 1 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

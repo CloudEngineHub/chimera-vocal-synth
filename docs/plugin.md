@@ -535,9 +535,8 @@ as on the website; a host starting takes over from it.
   beats, and doesn't say so. In such a host a tempo change moves the position, and the pattern jumps
   phase. Hosts that give beats, FL Studio among them, aren't affected.
 
-The voice clock moves in steps of 64 samples at 32 kHz and above, 32 samples below 32 kHz and
-16 samples below 16 kHz. A hit's time is good to within one step (1.5 ms at 44.1 kHz).
-At block sizes that are multiples of 64 the output doesn't depend on block size, and it matches
+The voice clock moves in control steps of 64 samples, so a hit's time is good to within one (1.5 ms at
+44.1 kHz). At block sizes that are multiples of 64 the output doesn't depend on block size, and it matches
 the website's sequencer to the sample for the same delay. A kick's peak varies with exactly when it falls
 (0.11 to 0.25 across delays, on the website's sequencer too), so a pattern's levels aren't all equal.
 

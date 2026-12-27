@@ -90,6 +90,9 @@ describe("wasm engine", () => {
     expect(GESTURE_RECORD).toBe(304);
     expect(CONTROL_KEYS.length).toBe(26);
     expect(LAYOUT_VERSION).toBe(3);
+    // the engine that reads them agrees (initChimera refuses one that doesn't)
+    const x = instance() as unknown as Record<string, () => number>;
+    expect([x.chimera_layout_version(), x.chimera_gesture_record_size()]).toEqual([LAYOUT_VERSION, GESTURE_RECORD]);
     const bytes = new ArrayBuffer(GESTURE_RECORD * 2);
     const g = { t0: 0.1, t1: 1.1, rampIn: 0.05, rampOut: 0.03, strength: 1, targets: { contact: 0.875, creak: 0.375, aspiration: 0.625, fauces: 0.75 }, label: "ɫ" };
     expect(writeGestures(bytes, 0, [g, g], 2)).toBe(2);

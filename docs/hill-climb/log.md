@@ -3055,9 +3055,9 @@ California line is spoken. CHIMERA's own voice and Sing render byte for byte as 
 `main` (24 spoken renders at 16, 24 and 48 kHz; the voice goldens unchanged). The two
 fixes for every voice wait for a listening test.
 
-**Review order.** `07787ba` (engine and wire layout), `b844614` (reader and
-162 California regressions), `d371027` (CLI, WebAssembly and plugin),
-`a71ead8` (studio).
+**Review order.** `990f9ac` (engine and wire layout), `b747b3b` (reader and
+162 California regressions), `63daa38` (CLI, WebAssembly and plugin),
+`a181354` (studio); `07787ba`, `b844614`, `d371027`, `a71ead8` on the contributor's fork.
 
 **Next.** Run an unlabelled listening test with Californians and other US speakers.
 Ask for a transcription and where the speaker might be from before mentioning

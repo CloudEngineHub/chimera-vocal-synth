@@ -73,7 +73,8 @@ export function ScoreView() {
     f0s.sort((a, b) => a.t - b.t);
     // A late rise can end at the last syllable. Leave its frequency on the canvas,
     // keeping the same time scale for every row, the segments and the playhead.
-    const end = f0s.at(-1);
+    // (not .at(-1): Safari 15.0-15.3 lacks it, and a throw here stops the score's animation)
+    const end = f0s.length ? f0s[f0s.length - 1] : undefined;
     const hz = end ? `${Math.round(end.f)} HZ` : "";
     let scale = (right - left) / (T1 - T0);
     if (end && end.t > T0) scale = Math.min(scale, (w - left - 12 - labelWidth(ctx, hz, HZ)) / (end.t - T0));
@@ -81,7 +82,10 @@ export function ScoreView() {
     const now = planNow(sp);
     const lastLabel = ROWS.map(() => left);
     const labels: { text: string; x: number; y: number; color: string }[] = [];
-    for (const g of plan.gestures) {
+    // Left to right, so each row's labels are placed in time order: a plan lists all its vowels
+    // before its consonants, and California appends gestures after the phrase's exhale.
+    const inTime = [...plan.gestures].sort((a, b) => a.t0 - a.rampIn - (b.t0 - b.rampIn));
+    for (const g of inTime) {
       if (g.targets.f0 !== undefined) continue;
       const r = rowOf(g);
       if (r < 0) continue;
