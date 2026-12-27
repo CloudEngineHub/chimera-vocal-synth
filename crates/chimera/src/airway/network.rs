@@ -260,13 +260,17 @@ pub(crate) struct Entrance {
 }
 
 impl Entrance {
-    fn add_mass(self, dx: &[f64], half_l: &mut [f64]) {
+    /// `kept(i)`: node i still holds the value it was given, mass included, at an earlier step
+    /// (held geometry): adding again would pile the mass up sample after sample.
+    fn add_mass(self, dx: &[f64], half_l: &mut [f64], kept: impl Fn(usize) -> bool) {
         // Weight by overlap, including a partial last section. The
         // two branches meeting at each node each take half its mass.
         let mut left = self.length;
         for i in self.tube.first_node()..=self.tube.last_node() {
             let overlap = js_min(dx[i], left);
-            half_l[i] += self.excess * overlap;
+            if !kept(i) {
+                half_l[i] += self.excess * overlap;
+            }
             left -= overlap;
             if left <= 0.0 {
                 break;
@@ -786,8 +790,13 @@ impl AirwayNetwork {
     /// is (k·y − Δk·z) / k. Just clearing z applied the full stiffness
     /// to a still displaced wall, making a click after the last word.
     pub(crate) fn set_wall_relaxation(&mut self, next: Option<WallRelaxation>) {
-        if let (Some(w), None) = (self.relaxation, next) {
+        // Nodes leaving the relaxing range give up the relaxed part of their spring at once
+        // (`step` only touches wall_z inside the range, so outside it stays 0).
+        if let Some(w) = self.relaxation {
             for k in w.first..=w.last {
+                if next.is_some_and(|n| n.applies(k)) {
+                    continue;
+                }
                 if self.has_wall[k] && self.wall_k[k] > 0.0 {
                     self.wall_y[k] -= (w.delta / self.wall_k[k]) * self.wall_z[k];
                 }
@@ -1127,7 +1136,8 @@ impl AirwayNetwork {
         }
 
         if let Some(entrance) = self.entrance {
-            entrance.add_mass(&self.dx, &mut self.half_l);
+            let node_static = &self.node_static;
+            entrance.add_mass(&self.dx, &mut self.half_l, |i| held && node_static[i]);
         }
 
         // 2) turbulence noise → series pressure sources
@@ -1323,8 +1333,6 @@ impl AirwayNetwork {
                 let z = &mut self.wall_z[k];
                 pull -= w.delta * *z;
                 *z += w.step * (y - *z);
-            } else {
-                self.wall_z[k] = 0.0;
             }
             let v = ((m * inv_t - 0.5 * r) * self.wall_v[k] + wet * self.p[k] - pull) / (m * inv_t + 0.5 * r);
             self.wall_v[k] = v;
@@ -1493,7 +1501,7 @@ impl AirwayNetwork {
         let dx = &self.dx_target;
         let mut half_l: Vec<_> = (0..n).map(|i| dx[i] * (1.0 / js_max(a_t[i], 1e-6))).collect();
         if let Some(entrance) = self.entrance {
-            entrance.add_mass(dx, &mut half_l);
+            entrance.add_mass(dx, &mut half_l, |_| false);
         }
         let mut l = vec![0.0; nb];
         let mut r = vec![0.0; nb];

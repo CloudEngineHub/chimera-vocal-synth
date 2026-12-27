@@ -188,17 +188,38 @@ pub fn diphthong_parts(ipa: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// Vowels between two calibrated ones (the narrow transcriptions California reads, e.g. æ̝):
+/// interpolate these two tongue, jaw and lip configurations of the current body. The
+/// fraction belongs to the second posture. Fronting keeps rounded lips on both endpoints.
+pub(in crate::phonetics) fn vowel_blend(ipa: &str) -> Option<(&'static str, &'static str, f64)> {
+    Some(match ipa {
+        "ɑ̹" => ("ɑ", "ɒ", 0.72),
+        "æ̝" => ("æ", "e", 0.17),
+        "æ̠" => ("æ̞", "a", 0.70),
+        "o̟" => ("o", "œ", 0.49),
+        "ʉ̟" => ("u", "y", 0.90),
+        "u̟" => ("u", "y", 0.69),
+        // Advance the tongue with a small lip opening. Moving toward
+        // open-mid /œ/ put F1 about 60 Hz too high in "good" and "put".
+        "ʊ̟" => ("ʊ", "ø", 0.55),
+        "ʌ̟" => ("ʌ", "ɐ", 0.80),
+        "ɪ̞" => ("ɪ", "ɛ", 0.26),
+        "ɛ̞" => ("ɛ", "æ̞", 0.17),
+        _ => return None,
+    })
+}
+
 pub fn is_vowel(ipa: &str, body: BodyMix) -> bool {
     let t = vowel_table();
     body.weights().iter().any(|(b, w)| *w > 0.0 && t.get(b.as_str()).is_some_and(|t| t.contains_key(ipa)))
         || expand(ipa).is_some()
-        || super::california::blend(ipa).is_some()
+        || vowel_blend(ipa).is_some()
 }
 
 /// The calibrated articulation of a vowel for a body: between presets, the presets' calibrated
 /// articulations blended by the body's weights.
 pub fn vowel_artic(ipa: &str, body: BodyMix) -> Option<ArticPatch> {
-    if let Some((a, b, w)) = super::california::blend(ipa) {
+    if let Some((a, b, w)) = vowel_blend(ipa) {
         return Some(ArticPatch::blend(&[(1.0 - w, vowel_artic(a, body)?), (w, vowel_artic(b, body)?)]));
     }
     if let Some(b) = body.preset() {

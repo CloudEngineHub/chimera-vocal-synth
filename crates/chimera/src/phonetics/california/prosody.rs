@@ -1,6 +1,6 @@
 //! Syllable accents, declination and phrase endings for the spoken voice.
 
-use super::Boundary;
+use super::{Boundary, female_weight};
 use crate::anatomy::human::{ArticKey, BodyMix};
 use crate::control::score::{ControlKey, Gesture, Targets};
 use crate::math::{PI, cos, pow};
@@ -10,11 +10,12 @@ use crate::phonetics::{Plan, PlannedSegment, Segment};
 /// One contour takes the place of the shared planner's note targets.
 pub(super) fn voice(plan: &mut Plan, input: &[Segment], opts: &PlanOptions, tone: Boundary, accent: usize, quick: bool) {
     let beats = nuclei(input, &plan.segments);
-    if beats.is_empty() {
-        return;
+    // A line with no vowel ("Hmm.", "Shh!") keeps the shared pitch but still takes the
+    // speaking posture below: the engine reads the FAUCES mark as "a California line".
+    if !beats.is_empty() {
+        plan.gestures.retain(|g| !g.targets.has(ControlKey::F0));
+        Contour::new(plan, &beats, tone, accent, quick, opts.body).apply(plan, opts);
     }
-    plan.gestures.retain(|g| !g.targets.has(ControlKey::F0));
-    Contour::new(plan, &beats, tone, accent, quick, opts.body).apply(plan, opts);
     // Keep some narrowing above the glottis, but leave the outlet
     // about 1 cm² on the adult template. A tighter ring and squeezed
     // false folds gave even oral vowels a pinched sound. Release both
@@ -339,8 +340,8 @@ impl<'a> Contour<'a> {
     /// saving headroom for the highest accents and final questions.
     fn range(&self, points: &mut [(f64, f64)], body: BodyMix, boundary: f64) {
         let span = (self.finish - self.first).max(0.13);
-        let scale = 1. + (0.46 + 0.09 * body.female) * (1. - 0.8 * body.child);
-        let shift = -0.27 - 0.42 * body.female;
+        let scale = 1. + (0.46 + 0.09 * female_weight(body)) * (1. - 0.8 * body.child);
+        let shift = -0.27 - 0.42 * female_weight(body);
         let last = points.iter().map(|p| p.0).fold(0., f64::max);
         for (at, pitch) in points {
             // Let the short folds reach higher on the interior accents.
@@ -413,7 +414,7 @@ impl<'a> Contour<'a> {
                 } else if edge.onset > 0. {
                     0.
                 } else {
-                    -0.085 * (1. - body.female)
+                    -0.085 * (1. - female_weight(body))
                 };
                 let low = (edge.start + offset).clamp(finish - 0.36, finish - 0.145).max(start);
                 if nuclear == accent && low > start + 0.11 {

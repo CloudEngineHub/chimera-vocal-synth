@@ -8,10 +8,10 @@ mod rhythm;
 mod vowels;
 mod words;
 
+use crate::anatomy::human::BodyMix;
 use super::Plan;
 use super::english::{EnglishG2P, Phrase};
 use super::planner::{EXHALE_LABEL, PlanOptions, is_vowel, plan_utterance_indexed};
-pub(super) use vowels::blend;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Boundary {
@@ -207,4 +207,10 @@ pub fn read(g: &EnglishG2P, text: &str, options: &PlanOptions) -> (Vec<Phrase>, 
         phrases.push(phrase);
     }
     (phrases, all)
+}
+
+/// How much of the body is the adult female: a child has no female axis (`BodyMix::weights`).
+/// The body pad can leave `female` at 1 in the child corner, the same body as `BodyMix::CHILD`.
+pub(super) fn female_weight(body: BodyMix) -> f64 {
+    body.female * (1.0 - body.child)
 }

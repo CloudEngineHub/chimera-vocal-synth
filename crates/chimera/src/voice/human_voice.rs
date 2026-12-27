@@ -214,6 +214,8 @@ pub struct HumanVoice {
     ctrl_every: usize,
     /// The control step of a speaking score, shorter at low device rates.
     speaking_every: usize,
+    /// Internal samples past the last 64-frame step boundary (nonzero only after shorter steps).
+    grid: usize,
     ctrl_counter: i64,
     /// breath gate 0..1 (note on/off)
     pub gate: f64,
@@ -304,6 +306,7 @@ impl HumanVoice {
             dec: Decimator::new(m),
             ctrl_every: 64 * m,
             speaking_every: control_frames * m,
+            grid: 0,
             ctrl_counter: 0,
             gate: 0.0,
             gate_target: 0.0,
@@ -590,7 +593,12 @@ impl HumanVoice {
             });
         // the block just rendered, for the pressure summed over it
         let last_every = self.ctrl_every;
-        self.ctrl_every = if speaking { self.speaking_every } else { 64 * self.m };
+        // Leaving a speaking score, finish the 64-frame step it was part-way through, so every
+        // later step lands where it would had the voice never spoken California (the expression
+        // and sequencer blocks are 64 and 128 frames).
+        let full = 64 * self.m;
+        self.grid = (self.grid + last_every) % full;
+        self.ctrl_every = if speaking { self.speaking_every } else { full - self.grid };
         self.airway.tract.speaking = speaking;
         let dt = self.ctrl_every as f64 / self.fs;
         let mut breath_act = 0.0;
@@ -645,7 +653,7 @@ impl HumanVoice {
             } else {
                 self.score_f0 = None;
             }
-            if js_trunc_i32(self.clock * 10.0) != js_trunc_i32((self.clock - dt) * 10.0) {
+            if js_trunc_i32(self.clock * 10.0) != js_trunc_i32((self.clock - last_every as f64 / self.fs) * 10.0) {
                 self.score.prune(t - 0.2);
             }
         } else {

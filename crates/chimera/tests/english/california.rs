@@ -4161,3 +4161,91 @@ fn a_quick_answer_does_not_hold_the_floor() {
     assert!((0.17..0.26).contains(&quick), "{quick}");
     assert!(first("Yeah?") > quick + 0.050);
 }
+
+fn california_render(text: &str, body: BodyMix, fs: f64, hold: bool, chunk: usize) -> (Vec<f32>, HumanVoice) {
+    let (_, plan) = read(g2p(), text, &PlanOptions { body, t0: 0.03, ..Default::default() });
+    let mut v = HumanVoice::new(fs, body.body(), oversample_for(fs));
+    v.airway.net.hold_geometry = hold;
+    v.set_source(&SourcePatch::f0(default_f0(body)));
+    v.schedule(&plan.gestures);
+    let mut out = vec![0f32; ((plan.end + 0.3) * fs) as usize];
+    for block in out.chunks_mut(chunk) {
+        v.render(block);
+    }
+    (out, v)
+}
+
+#[test]
+fn holding_still_geometry_changes_no_california_sample() {
+    // The entrance mass above the folds was added again at every sample a node stood still,
+    // so the cached (held) airway drifted from the derived one: 6% of the samples of the coffee
+    // line differed, 89% of the peak on a held vowel.
+    for text in ["We could grab coffee on the way home.", "Yeah."] {
+        for body in [BodyMix::new(0., 0.), BodyMix::new(1., 0.)] {
+            let (held, _) = california_render(text, body, 48000., true, 128);
+            let (derived, _) = california_render(text, body, 48000., false, 128);
+            assert!(held.iter().any(|x| x.abs() > 0.01), "{text} {body:?}: no sound");
+            let first = held.iter().zip(&derived).position(|(a, b)| a.to_bits() != b.to_bits());
+            assert_eq!(first, None, "{text} {body:?}: held and derived geometry differ from this sample on");
+        }
+    }
+}
+
+#[test]
+fn a_line_with_no_vowel_still_takes_the_speaking_posture() {
+    // The engine reads FAUCES as "a California line" (the lip-sealed /l/, the shorter control
+    // step on a headset); a line without a nucleus returned before marking it.
+    for text in ["Hmm.", "Shh!", "Psst!"] {
+        let plan = speech(text);
+        assert!(plan.gestures.iter().any(|g| g.targets.get(ControlKey::FAUCES).unwrap_or(0.) > 0.), "{text}: no speaking posture");
+    }
+}
+
+#[test]
+fn california_at_a_low_rate_ignores_the_block_size_and_rejoins_the_64_frame_grid() {
+    // Below 32 kHz a California line takes shorter control steps. They must not depend on how
+    // the host cuts the audio, and once the line is over the voice must step on the same
+    // 64-frame grid as a voice that never spoke California (the expression and sequencer
+    // blocks are 64 and 128 frames).
+    let body = BodyMix::new(0., 0.);
+    for fs in [8000., 16000., 24000.] {
+        let (reference, mut v) = california_render("Only a little.", body, fs, true, 128);
+        assert!(reference.iter().all(|x| x.is_finite()) && reference.iter().any(|x| x.abs() > 0.01), "{fs} Hz: no sound");
+        for chunk in [37, 64, 512] {
+            let (other, _) = california_render("Only a little.", body, fs, true, chunk);
+            let first = reference.iter().zip(&other).position(|(a, b)| a.to_bits() != b.to_bits());
+            assert_eq!(first, None, "{fs} Hz, blocks of {chunk}: differs from this sample on");
+        }
+        // The line ends where it ends; check the grid both after it and after one stopped
+        // mid-word, half a 64-frame block in (a whole number of short steps).
+        let (_, plan) = read(g2p(), "Only a little.", &PlanOptions { body, t0: 0.03, ..Default::default() });
+        let mut stopped = HumanVoice::new(fs, body.body(), oversample_for(fs));
+        stopped.set_source(&SourcePatch::f0(default_f0(body)));
+        stopped.schedule(&plan.gestures);
+        let cut = (plan.end * fs / 2.) as usize / 64 * 64 + 32;
+        stopped.render(&mut vec![0.; cut]);
+        stopped.cancel_score();
+        for (what, voice, mut frames) in [("after the line", &mut v, reference.len()), ("stopped mid-word", &mut stopped, cut)] {
+            // Pad to a whole number of 64-frame blocks, then render whole blocks: the control
+            // step at the start of each moves the clock to its end, so clock and frames agree.
+            let pad = (64 - frames % 64) % 64;
+            voice.render(&mut vec![0.; pad]);
+            frames += pad;
+            for _ in 0..20 {
+                voice.render(&mut [0.; 64]);
+                frames += 64;
+            }
+            let steps = voice.clock * fs / 64.;
+            assert!((steps - frames as f64 / 64.).abs() < 1e-6, "{fs} Hz {what}: clock at {steps} blocks after {} blocks", frames / 64);
+        }
+    }
+}
+
+#[test]
+fn the_child_corner_of_the_body_pad_reads_like_the_child() {
+    // The pad keeps `female` at 1 when dragged into the child corner; that is the same body as
+    // BodyMix::CHILD (a child has no female axis), so it must be read the same way.
+    let text = "We could grab coffee on the way home. She sells sea shells.";
+    let plan = |body| format!("{:?}", read(g2p(), text, &PlanOptions { body, ..Default::default() }).1.gestures);
+    assert_eq!(plan(BodyMix::new(1., 1.)), plan(BodyMix::new(0., 1.)));
+}

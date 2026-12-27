@@ -3,6 +3,7 @@
 
 use super::rhythm::{article_adjustment, aspirated_l, hiss, medial_l, repeated_i, skt_adjustment, tap_advance, tap_before_n};
 use super::vowels;
+use super::female_weight;
 use crate::anatomy::human::{ArticKey::*, BodyMix};
 use crate::control::score::{ControlKey, Gesture, Targets};
 use crate::phonetics::planner::{PlanOptions, VOICED_FRICATIVE_OPENING, expand, vowel_artic};
@@ -1102,7 +1103,7 @@ impl Context<'_> {
             // Retracting too far after the high vowel also produced a
             // sharp hiss in the shorter tract ("we called"). At high
             // rates the tongue has less time to travel back on its own.
-            g.targets.set(TbX, if before_front { 2.04 } else { 2.17 + 0.28 * self.body.female / speed });
+            g.targets.set(TbX, if before_front { 2.04 } else { 2.17 + 0.28 * female_weight(self.body) / speed });
             g.strength = 5.;
             g.ramp_out = 0.025 / speed;
             g.t1 = (g.t1 - 0.014 / speed).max(g.t0);
@@ -1641,7 +1642,7 @@ impl Context<'_> {
                 // let the vowel take over sooner. During a preceding
                 // stop this would compress a sealed cavity.
                 if !self.left.last().is_some_and(|s| s.kind == "stop") {
-                    let w = 0.08 + 0.88 * self.body.female;
+                    let w = 0.08 + 0.88 * female_weight(self.body);
                     let aperture = g.targets.get(LipAp).unwrap();
                     g.targets.set(LipAp, (aperture - 0.060 * w).max(0.020));
                     if let Some(y) = g.targets.get(TbY) {
@@ -1931,7 +1932,7 @@ impl Context<'_> {
                         g.targets.set(TtX, x + 0.24);
                     }
                 }
-                let f = self.body.female;
+                let f = female_weight(self.body);
                 g.targets.set(LipAp, 1.2 + 0.14 * f).set(LipProt, 0.28 + 0.14 * f).set(LipWidth, 0.2 + 0.16 * f);
                 // In "chairs" the blade was already forming a groove
                 // after only 18 ms of contact. Hold the tongue still
@@ -1990,7 +1991,7 @@ impl Context<'_> {
                     let lift = 0.40 * (speed - 1.).clamp(0., 0.7);
                     g.targets.set(TtY, g.targets.get(TtY).unwrap() + lift);
                 }
-                let f = self.body.female;
+                let f = female_weight(self.body);
                 let a = g.t0 + 0.010 / speed;
                 let lips = Targets::default()
                     .with(LipProt, 0.25 - 0.14 * f)
