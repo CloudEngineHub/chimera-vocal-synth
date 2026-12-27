@@ -587,7 +587,7 @@ fn stop_clusters_release_without_the_compressed_air_click() {
                 for &value in &a.net.p[nodes] {
                     high = high.max(value.abs());
                 }
-                if t > stop.t0 && a.net.amin[a.oral.first_node()..=a.oral.last_node()].iter().any(|&x| x < a.net.closed_area) {
+                if t > stop.t0 && a.net.amin()[a.oral.first_node()..=a.oral.last_node()].iter().any(|&x| x < a.net.closed_area) {
                     closed += 1;
                 }
             }
@@ -852,7 +852,7 @@ fn the_tap_separates_two_weak_vowels() {
                 continue;
             }
             let a = &v.airway;
-            let area = a.net.amin[a.oral.first_node()..=a.oral.last_node()].iter().copied().fold(2., f64::min);
+            let area = a.net.amin()[a.oral.first_node()..=a.oral.last_node()].iter().copied().fold(2., f64::min);
             if t >= tap[1].t0 && t <= tap[1].t1 + 0.010 && area < 0.04 {
                 touch += 1;
             }
@@ -910,7 +910,7 @@ fn the_tongue_releases_between_two_closures() {
                     continue;
                 }
                 let a = &v.airway;
-                let gap = a.net.amin[a.oral.first_node()..=a.oral.last_node()].iter().copied().fold(2.0, f64::min);
+                let gap = a.net.amin()[a.oral.first_node()..=a.oral.last_node()].iter().copied().fold(2.0, f64::min);
                 if v.clock < vowel.t1 && gap > 0.105 && v.glottis.voicing > 0.35 {
                     voiced += 1;
                 }
@@ -947,7 +947,7 @@ fn the_v_in_of_the_has_airflow() {
                 continue;
             }
             let a = &v.airway;
-            let gap = a.net.amin[a.oral.first_node()..=a.oral.last_node()].iter().copied().fold(2.0, f64::min);
+            let gap = a.net.amin()[a.oral.first_node()..=a.oral.last_node()].iter().copied().fold(2.0, f64::min);
             if v.clock < seq[0].t1 && gap > 0.01 && v.glottis.voicing > 0.55 && v.artic.x.labiodental > 0.65 {
                 vib += 1;
             }
@@ -977,7 +977,7 @@ fn fricatives_flow_into_the_dental_in_love_the_and_was_that() {
                 if v.clock >= th.t0 {
                     let a = &v.airway;
                     let mouth = a.oral.first_node()..=a.oral.last_node();
-                    assert!(a.net.amin[mouth].iter().all(|&x| x > a.net.closed_area), "{body:?} {text} sealed");
+                    assert!(a.net.amin()[mouth].iter().all(|&x| x > a.net.closed_area), "{body:?} {text} sealed");
                     total += v.glottis.voicing;
                     count += 1;
                 }
@@ -998,7 +998,7 @@ fn fast_z_before_the_still_reaches_a_narrow_groove() {
             v.render(&mut [0.; 24]);
             if v.clock >= z.t0 {
                 let a = &v.airway;
-                for &x in &a.net.amin[a.oral.first_node()..=a.oral.last_node()] {
+                for &x in &a.net.amin()[a.oral.first_node()..=a.oral.last_node()] {
                     gap = gap.min(x);
                 }
             }
@@ -1206,7 +1206,7 @@ fn the_t_in_take_releases_before_the_vowel_and_keeps_its_seal_at_speed() {
                     }
                     let a = &voice.airway;
                     let tip = a.oral.node(a.oral.n * 45 / 100)..a.oral.last_node();
-                    if a.net.amin[tip].iter().any(|&x| x < a.net.closed_area) {
+                    if a.net.amin()[tip].iter().any(|&x| x < a.net.closed_area) {
                         sealed += 1;
                         release = voice.clock;
                     }
@@ -1264,7 +1264,7 @@ fn the_tip_seals_in_my_dad_and_releases_ahead_of_the_vowel() {
                     // Exclude the lip constriction left over from V.
                     let a = &v.airway;
                     let tip = a.oral.node(a.oral.n * 45 / 100)..a.oral.last_node();
-                    let gap = a.net.amin[tip].iter().copied().fold(2., f64::min);
+                    let gap = a.net.amin()[tip].iter().copied().fold(2., f64::min);
                     if gap < 0.005 * a.body.scale * a.body.scale {
                         contact += 1;
                     }
@@ -2536,7 +2536,7 @@ fn the_release_in_cable_is_lower_than_in_table() {
         for (i, block) in y.chunks_mut(32).enumerate() {
             v.render(block);
             let a = &v.airway;
-            if v.clock >= stop.t0 && a.net.amin[a.oral.first_node()..=a.oral.last_node()].iter().any(|&x| x < a.net.closed_area) {
+            if v.clock >= stop.t0 && a.net.amin()[a.oral.first_node()..=a.oral.last_node()].iter().any(|&x| x < a.net.closed_area) {
                 release = Some(32 * (i + 1));
             }
         }
@@ -2616,7 +2616,7 @@ fn a_fast_v_can_make_a_jet_and_then_a_lip_seal() {
                 v.render(&mut [0.; 32]);
                 let a = &v.airway;
                 let lips = a.oral.last_node() - 3..=a.oral.last_node();
-                let gap = a.net.amin[lips].iter().copied().fold(2., f64::min);
+                let gap = a.net.amin()[lips].iter().copied().fold(2., f64::min);
                 let voiced = v.glottis.voicing > 0.55;
                 if v.clock >= pair[0].t0 && v.clock < pair[1].t0 && voiced && (0.004..0.37).contains(&gap) {
                     narrow += 1;
@@ -2658,7 +2658,7 @@ fn the_lips_meet_after_a_labiodental() {
                     peak = peak.max(p.abs());
                 }
                 let lips = a.oral.last_node() - 3..=a.oral.last_node();
-                if a.net.amin[lips].iter().any(|&x| x < a.net.closed_area) {
+                if a.net.amin()[lips].iter().any(|&x| x < a.net.closed_area) {
                     shut += 1;
                 }
             }
@@ -2710,7 +2710,7 @@ fn the_v_in_love_it_never_and_the_van_stays_voiced_into_the_next_vowel() {
                     }
                     if v.clock >= lip.t0 && v.artic.x.labiodental > 0.8 && v.glottis.voicing > 0.4 {
                         let a = &v.airway;
-                        if a.net.amin[a.oral.first_node()..=a.oral.last_node()].iter().any(|&area| area < 0.28) {
+                        if a.net.amin()[a.oral.first_node()..=a.oral.last_node()].iter().any(|&area| area < 0.28) {
                             narrow += 1;
                         }
                     }
@@ -2894,7 +2894,7 @@ fn voiceless_fricatives_leave_room_to_voice_the_nasal_on_either_side() {
 
 fn oral_gap(v: &HumanVoice) -> f64 {
     let a = &v.airway;
-    a.net.amin[a.oral.first_node()..=a.oral.last_node()].iter().copied().fold(2., f64::min)
+    a.net.amin()[a.oral.first_node()..=a.oral.last_node()].iter().copied().fold(2., f64::min)
 }
 
 #[test]
@@ -3336,7 +3336,7 @@ fn the_back_of_the_tongue_waits_for_the_g_in_single_to_release() {
                 for p in &a.net.p[oral.clone()] {
                     peak = peak.max(p.abs());
                 }
-                closed += usize::from(a.net.amin[oral].iter().any(|&x| x < a.net.closed_area));
+                closed += usize::from(a.net.amin()[oral].iter().any(|&x| x < a.net.closed_area));
             }
             let pressure = peak / chimera::physics::CM_H2O;
             assert!(pressure < 16., "squeezed the G to {pressure} cm H₂O at {rate}×");
@@ -3728,7 +3728,7 @@ fn the_tongue_keeps_the_air_behind_a_voiced_stop_near_speaking_pressure() {
                 for p in &a.net.p[mouth.clone()] {
                     peak = peak.max(p.abs());
                 }
-                if a.net.amin[mouth].iter().any(|&x| x < a.net.closed_area) {
+                if a.net.amin()[mouth].iter().any(|&x| x < a.net.closed_area) {
                     closed += 1;
                     voiced += usize::from(v.glottis.voicing > 0.5);
                 }
@@ -3772,7 +3772,7 @@ fn release_one_tongue_closure_as_the_other_forms() {
                 for &p in &a.net.p[range.clone()] {
                     peak = peak.max(p.abs() / chimera::physics::CM_H2O);
                 }
-                if v.clock < pair[1].t1 && a.net.amin[range].iter().any(|&x| x < a.net.closed_area) {
+                if v.clock < pair[1].t1 && a.net.amin()[range].iter().any(|&x| x < a.net.closed_area) {
                     seals[usize::from(v.clock >= pair[1].t0)] += 1;
                 }
             }
@@ -3812,7 +3812,7 @@ fn consecutive_stops_share_the_closure_without_a_second_burst() {
                 for p in &a.net.p[range.clone()] {
                     peak = peak.max(p.abs() / chimera::physics::CM_H2O);
                 }
-                let gap = a.net.amin[range].iter().copied().fold(f64::INFINITY, f64::min);
+                let gap = a.net.amin()[range].iter().copied().fold(f64::INFINITY, f64::min);
                 closed += usize::from(gap < a.net.closed_area);
                 if (boundary..boundary + 0.030).contains(&v.clock) && gap > 0.10 {
                     bridge += 1;
