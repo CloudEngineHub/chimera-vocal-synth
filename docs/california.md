@@ -22,12 +22,14 @@ The samples used for comparison never enter the synthesizer.
 | The store's still open. I think it's still open. It's still open? | A fall, a small late rise, then a longer, larger question rise. |
 | We've been here half an hour. Can we go? | The lips have to meet for B after V. Watch the side view at a slower rate. |
 
-The browser, [plugin](plugin.md) and CLI default to **Original**. Older plugin
+The browser and [plugin](plugin.md) default to the **CHIMERA** voice, and the CLI
+to `--dialect original`, the same voice. Older plugin
 projects load that way too. The shortcut opens one English preview without
 changing a saved song's language. IPA, lyrics and other languages keep their
-own pronunciation and timing. Two fixes to the shared physical model can
-affect any voice. The tongue's side passage for L now respects a lip seal,
-and the engine updates the tract at least every 2 ms at low sample rates.
+own pronunciation and timing. Two fixes to the physical model apply only while
+a California line is spoken (a score with the `fauces` control): the tongue's
+side passage for L respects a lip seal, and the engine updates the tract at
+least every 2 ms at low sample rates. CHIMERA's voice and Sing render as before.
 
 From the repository root, these commands make two dry 48 kHz mono WAVs.
 

@@ -34,7 +34,7 @@ for tests and the `chimera` CLI.
   screen. Latin-script language is chosen with one shared setting for Speak and Sing; Spanish has
   Neutro, Rioplatense and Castellano presets. In IPA mode a notice under the box lists the symbols
   and marks the voice doesn't say (`chimera render speech` prints the same as warnings).
-  For English text, switch from **Original** to [**California**](docs/california.md)
+  For English text, switch from CHIMERA's own voice to [**California**](docs/california.md)
   to try a connected Southern California reading.
 - **Sing**: type words and the **Sing** button sings them to a tune picked by its mood, each line
   fitted to a phrase of it (Tempo and Key on the Voice screen); **Record video** sings it again into a

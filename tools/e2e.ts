@@ -699,7 +699,7 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
     errors.push("[speech] the listening link missed California English");
   await box.fill("My bag is in the van.");
   const speak = page.getByRole("button", { name: "Speak", exact: true });
-  for (const dialect of ["California", "Original"]) {
+  for (const dialect of ["California", "CHIMERA"]) {
     await radio(dialect).click();
     await speak.click();
     await page.getByRole("button", { name: "Stop", exact: true }).first().waitFor();

@@ -3049,6 +3049,12 @@ exercise the lip seal. The other two pairs matched byte for byte. On ten spoken
 lines, eight Original renders matched upstream byte for byte. The two exceptions
 were *The train leaves…* and *We got coffee at the little place…*.
 
+**On landing (2026-12-27).** The default voice changes only by the owner's ear, so the
+L-into-lip-closure correction and the shorter control step now apply only while a
+California line is spoken. CHIMERA's own voice and Sing render byte for byte as on
+`main` (24 spoken renders at 16, 24 and 48 kHz; the voice goldens unchanged). The two
+fixes for every voice wait for a listening test.
+
 **Review order.** `07787ba` (engine and wire layout), `b844614` (reader and
 162 California regressions), `d371027` (CLI, WebAssembly and plugin),
 `a71ead8` (studio).

@@ -459,9 +459,9 @@ Each note says the next line, as a note in Sing sings the next syllable. A line 
 line breaks, and punctuation inside one makes phrases with pauses, as on the website.
 
 - **Lines are planned on the main thread** at `initialize` and when the text, IPA toggle, English voice,
-  rate or body changes. The Original voice and IPA use `plan_phrases`. The California voice returns
+  rate or body changes. The CHIMERA voice and IPA use `plan_phrases`. The California voice returns
   the pronunciation and score from `california::read`. Both use `default_f0(body)`. Switching
-  voices keeps the line cursor. Older projects open on Original. The audio thread gets a
+  voices keeps the line cursor. Older projects open on CHIMERA. The audio thread gets a
   `Vec<Vec<Gesture>>` through `Pending` and hands the old one back through a `retired` slot.
   A note only calls `Engine::schedule`, which copies into reserved buffers, so it allocates
   nothing. A line is cut at `MAX_SCHEDULE` (4000) gestures. For longer passages, use line breaks.

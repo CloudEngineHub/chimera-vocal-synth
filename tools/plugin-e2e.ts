@@ -420,7 +420,7 @@ try {
     const { plan } = await fetch("/speech/0").then((r) => r.json());
     return plan.gestures.some((g: { targets: { contact?: number } }) => (g.targets.contact ?? 0) > 0);
   });
-  check("a new plugin project starts on Original", (await dialect("Original").getAttribute("aria-checked")) === "true" && !(await hasContact()));
+  check("a new plugin project starts on CHIMERA", (await dialect("CHIMERA").getAttribute("aria-checked")) === "true" && !(await hasContact()));
   await dialect("California").click();
   await until("California replans the voice in Rust", async () => (await state()).settings.speech.california && await hasContact());
   check("the voice switch keeps the next line", (await nextLine()) === place);
@@ -439,8 +439,8 @@ try {
   project.speech = { text: "From a restored project.", ipa: false, rate: 1, startLine: 0 };
   await host("restore", JSON.stringify(project));
   await until("a restore brings its text", async () => (await say.inputValue()) === "From a restored project." && (await page.locator(".say-line").first().textContent()) === "From a restored project.");
-  await until("projects without a voice field restore Original", async () =>
-    (await dialect("Original").getAttribute("aria-checked")) === "true" && !(await hasContact()));
+  await until("projects without a voice field restore CHIMERA", async () =>
+    (await dialect("CHIMERA").getAttribute("aria-checked")) === "true" && !(await hasContact()));
   await host("restore", savedReading);
   await until("the saved project restores the California reading in the editor and the voice", async () =>
     (await say.inputValue()) === "Saved with the project." &&

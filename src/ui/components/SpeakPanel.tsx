@@ -264,7 +264,7 @@ export function SpeakRight() {
               <Segmented
                 label="English voice"
                 value={california ? "california" : "original"}
-                options={[{ value: "california", label: "California" }, { value: "original", label: "Original" }]}
+                options={[{ value: "original", label: "CHIMERA" }, { value: "california", label: "California" }]}
                 onChange={(v) => edit({ california: v === "california" })}
               />
             )}
