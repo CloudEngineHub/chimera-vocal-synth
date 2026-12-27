@@ -56,6 +56,12 @@ and the CLI) under a React UI. See the README.
   `src/wasm/wire.ts`. Change both and bump `LAYOUT_VERSION`.
 - **The wasm loads before the UI.** A module that calls the engine at import must not be reachable
   from `src/main.tsx`'s static imports. Check: `bun tools/e2e.ts` against `bun run preview`.
+- **The plugin's page has no class static blocks, which macOS 12's WebKit (Safari 15) can't parse.**
+  The plugin runs in the system's web view, so `build.target` in `vite.config.ts` includes
+  `safari15`; without it three.js's `static {` blocks reached the bundle and the 3D view stayed black
+  on Macs still on Safari 15 (12 can update to 17.6, which parses them). Check:
+  `bun test tests/bundle-syntax.test.ts` after `bun run wasm` (or `bun run test`), which builds the
+  production page and fails on a `static {` in its JS.
 - **DOM content flows in `.screen-body`, never absolutely positioned.** Check: `bun run lint:layout`.
 - **On a phone, everything you touch comes before everything you only watch.** The head stays
   first; a screen with nothing to touch (a chart, the tube, the folds) is `<Screen watch>` and goes
