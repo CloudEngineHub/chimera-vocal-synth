@@ -154,7 +154,7 @@ enum Command {
     ParamEnd { id: String },
     Grip { action: GripAction },
     Edit { action: EditAction },
-    Speech { text: Option<String>, ipa: Option<bool>, rate: Option<f64> },
+    Speech { text: Option<String>, ipa: Option<bool>, california: Option<bool>, rate: Option<f64> },
     SpeechCursor { index: usize },
     /// say the next line
     Speak,
@@ -441,8 +441,8 @@ impl Bridge {
                 shared.edit(|p| p.source.merge(&values));
             }
             Command::Hold { on } => shared.edit(|p| p.hold = Some(on)),
-            Command::Speech { text, ipa, rate } => {
-                // new words start from the first line; a new rate carries on where it was
+            Command::Speech { text, ipa, california, rate } => {
+                // New words restart. A different voice or rate keeps the current line.
                 let reset = text.is_some() || ipa.is_some();
                 let (speech, body) = {
                     let mut s = settings();
@@ -451,6 +451,9 @@ impl Bridge {
                     }
                     if let Some(i) = ipa {
                         s.speech.ipa = i;
+                    }
+                    if let Some(c) = california {
+                        s.speech.california = c;
                     }
                     if let Some(r) = rate {
                         s.speech.rate = r.clamp(0.25, 3.0);

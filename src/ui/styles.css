@@ -1995,6 +1995,11 @@ input[type="range"]::-moz-range-thumb {
   min-width: 0;
 }
 
+/* Keep the two English readings side by side, including above the text on a phone. */
+.say-row .segmented {
+  flex: 0 0 auto;
+}
+
 .say textarea {
   flex: 1;
   min-width: 0;
@@ -2160,6 +2165,9 @@ input[type="range"]::-moz-range-thumb {
   }
   .say-row {
     flex-wrap: wrap;
+  }
+  .say .say-row textarea {
+    flex-basis: 100%;
   }
   /* room to wrap here, rather than cut the transcription short */
   .say .transcription {

@@ -155,6 +155,8 @@ pub struct LinearElements {
     pub wall_r: Vec<f64>,
     pub wall_k: Vec<f64>,
     pub wall_rad: Vec<f64>,
+    pub relaxation: Option<WallRelaxation>,
+    pub end_wall: Option<EndWall>,
     pub fixed: Vec<bool>,
     pub rad_nodes: Vec<usize>,
     pub rad_area: Vec<f64>,
@@ -215,6 +217,68 @@ pub struct NoiseSource {
     pub level: f64,
 }
 
+/// A standard linear solid over a run of soft wall nodes. The spring
+/// stiffness includes a part that relaxes when pressure is sustained.
+#[derive(Clone, Copy, Debug)]
+pub struct WallRelaxation {
+    first: usize,
+    last: usize,
+    /// Difference between instantaneous and relaxed stiffness (dyn/cm³).
+    pub(crate) delta: f64,
+    pub(crate) seconds: f64,
+    step: f64,
+}
+
+impl WallRelaxation {
+    pub(crate) fn new(fs: f64, first: usize, last: usize, delta: f64, seconds: f64) -> Self {
+        Self { first, last, delta, seconds, step: 1.0 - exp(-1.0 / (fs * seconds)) }
+    }
+
+    pub(crate) fn applies(self, node: usize) -> bool {
+        self.first <= node && node <= self.last
+    }
+}
+
+/// A flexible closed end in addition to the lateral tube walls.
+/// It takes volume from this node without radiating through the skin.
+#[derive(Clone, Copy, Debug)]
+pub struct EndWall {
+    pub node: usize,
+    /// Effective area normal to the tube axis (cm²).
+    pub area: f64,
+    pub wall: WallParams,
+}
+
+/// A short entrance where the velocity profile is far from uniform.
+/// For volume flow Q, the kinetic energy per unit length is
+/// ½ρ∫v² dA = ½ρQ²(1/A + excess). Keep the full air volume for pressure.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Entrance {
+    pub tube: Tube,
+    pub length: f64, // cm
+    pub excess: f64, // cm⁻²
+}
+
+impl Entrance {
+    /// `kept(i)`: node i still holds the value it was given, mass included, at an earlier step
+    /// (held geometry): adding again would pile the mass up sample after sample.
+    fn add_mass(self, dx: &[f64], half_l: &mut [f64], kept: impl Fn(usize) -> bool) {
+        // Weight by overlap, including a partial last section. The
+        // two branches meeting at each node each take half its mass.
+        let mut left = self.length;
+        for i in self.tube.first_node()..=self.tube.last_node() {
+            let overlap = js_min(dx[i], left);
+            if !kept(i) {
+                half_l[i] += self.excess * overlap;
+            }
+            left -= overlap;
+            if left <= 0.0 {
+                break;
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct AirwayNetwork {
     pub fs: f64,
@@ -271,6 +335,11 @@ pub struct AirwayNetwork {
     /// per-sample half-section terms of each node, shared by its branches (same operations, in
     /// the same order, as computing them per branch): Δ/A, and S·Δ·√A/A²·visc factor
     half_l: Vec<f64>,
+    pub(crate) entrance: Option<Entrance>,
+    relaxation: Option<WallRelaxation>,
+    end_wall: Option<EndWall>,
+    end_y: f64,
+    end_v: f64,
     half_r: Vec<f64>,
     sqrt_a: Vec<f64>,
     flow_sum: Vec<f64>,
@@ -285,6 +354,8 @@ pub struct AirwayNetwork {
     wall_rad: Vec<f64>,
     has_wall: Vec<bool>,
     pub wall_y: Vec<f64>,
+    /// Relaxed displacement of the wall (cm).
+    wall_z: Vec<f64>,
     wall_v: Vec<f64>,
     /// per-node wall volume velocity (telemetry)
     pub wall_u: Vec<f64>,
@@ -339,6 +410,14 @@ pub struct AirwayNetwork {
     pub viscous_omega: f64,
     /// scale on turbulence noise gain
     pub noise_scale: f64,
+    /// How much of a slit port's perimeter to use for the jet (0..1).
+    pub(crate) slit_contact: f64,
+    /// Effective width in cm of an oral slit approaching closure.
+    pub(crate) slit_width: f64,
+    /// A pressure source spread over the first part of the pharynx.
+    /// First branch, number of branches and mix. The remaining fraction
+    /// still acts at the original site (including in the absence of a score).
+    pub(crate) aspiration: (usize, usize, f64),
     /// last output sample (radiated pressure derivative)
     pub out: f64,
 
@@ -418,6 +497,11 @@ impl AirwayNetwork {
             vol: Vec::new(),
             inv_a: Vec::new(),
             half_l: Vec::new(),
+            entrance: None,
+            relaxation: None,
+            end_wall: None,
+            end_y: 0.0,
+            end_v: 0.0,
             half_r: Vec::new(),
             sqrt_a: Vec::new(),
             flow_sum: Vec::new(),
@@ -430,6 +514,7 @@ impl AirwayNetwork {
             wall_rad: Vec::new(),
             has_wall: Vec::new(),
             wall_y: Vec::new(),
+            wall_z: Vec::new(),
             wall_v: Vec::new(),
             wall_u: Vec::new(),
             node_tube: Vec::new(),
@@ -478,6 +563,9 @@ impl AirwayNetwork {
             viscous_scale: 1.0,
             viscous_omega: 2.0 * PI * 700.0,
             noise_scale: 1.0,
+            slit_contact: 0.0,
+            slit_width: 0.0,
+            aspiration: (0, 0, 0.0),
             out: 0.0,
         }
     }
@@ -573,6 +661,7 @@ impl AirwayNetwork {
         self.wall_rad = zf(n);
         self.has_wall = vec![false; n];
         self.wall_y = zf(n);
+        self.wall_z = zf(n);
         self.wall_v = zf(n);
         self.wall_u = zf(n);
         self.node_tube = vec![0; n];
@@ -696,6 +785,35 @@ impl AirwayNetwork {
 
     // ---------------------------------------------------------------- control-rate API
 
+    /// On returning to the single spring, keep the wall's restoring
+    /// force and velocity continuous. Its remaining elastic extension
+    /// is (k·y − Δk·z) / k. Just clearing z applied the full stiffness
+    /// to a still displaced wall, making a click after the last word.
+    pub(crate) fn set_wall_relaxation(&mut self, next: Option<WallRelaxation>) {
+        // Nodes leaving the relaxing range give up the relaxed part of their spring at once
+        // (`step` only touches wall_z inside the range, so outside it stays 0).
+        if let Some(w) = self.relaxation {
+            for k in w.first..=w.last {
+                if next.is_some_and(|n| n.applies(k)) {
+                    continue;
+                }
+                if self.has_wall[k] && self.wall_k[k] > 0.0 {
+                    self.wall_y[k] -= (w.delta / self.wall_k[k]) * self.wall_z[k];
+                }
+                self.wall_z[k] = 0.0;
+            }
+        }
+        self.relaxation = next;
+    }
+
+    pub(crate) fn set_end_wall(&mut self, wall: Option<EndWall>) {
+        if wall.is_none() {
+            self.end_y = 0.0;
+            self.end_v = 0.0;
+        }
+        self.end_wall = wall;
+    }
+
     /// Set target areas (and optionally total length) of a tube, reached at the end of the next block.
     pub fn set_tube_targets(&mut self, t: Tube, areas: &[f64], length: Option<f64>, min_areas: Option<&[f64]>) {
         for i in 0..t.n {
@@ -796,11 +914,11 @@ impl AirwayNetwork {
 
     /// How many of the states `flush_tiny` looks after are denormal (for tests: none should be).
     pub fn denormal_states(&self) -> usize {
-        let per_node = [&self.p, &self.wall_v, &self.wall_y, &self.vol_src1, &self.vol_src2];
+        let per_node = [&self.p, &self.wall_v, &self.wall_y, &self.wall_z, &self.vol_src1, &self.vol_src2];
         let per_branch = [&self.u, &self.mom, &self.rad_ul, &self.rad_u];
         let arrays = per_node.iter().chain(per_branch.iter()).map(|a| a.iter().filter(|x| is_denormal(**x)).count()).sum::<usize>();
         let noise = self.noise.iter().map(|s| [s.hp, s.lp1, s.lp2, s.level].iter().filter(|x| is_denormal(**x)).count()).sum::<usize>();
-        arrays + noise + is_denormal(self.rad_prev_total) as usize
+        arrays + noise + [self.rad_prev_total, self.end_y, self.end_v].iter().filter(|x| is_denormal(**x)).count()
     }
 
     /// Zero whatever has decayed to nothing, each on its own. The flush above waits for the whole
@@ -811,12 +929,15 @@ impl AirwayNetwork {
     /// measured, a block took four times as long after the velum had been lowered and raised.
     /// WebAssembly has no flush-to-zero mode, so it is done here, once a control block.
     fn flush_tiny(&mut self) {
+        tiny(&mut self.end_y);
+        tiny(&mut self.end_v);
         for k in 0..self.n_nodes {
             if !self.fixed[k] {
                 tiny(&mut self.p[k]);
             }
             tiny(&mut self.wall_v[k]);
             tiny(&mut self.wall_y[k]);
+            tiny(&mut self.wall_z[k]);
             tiny(&mut self.vol_src1[k]);
             tiny(&mut self.vol_src2[k]);
         }
@@ -860,11 +981,16 @@ impl AirwayNetwork {
     }
 
     fn flush_state(&mut self) {
+        self.end_y = 0.0;
+        self.end_v = 0.0;
         for k in 0..self.n_nodes {
             if !self.fixed[k] {
                 self.p[k] = 0.0;
             }
             self.wall_v[k] = 0.0;
+            if self.wall_z[k].abs() < 1e-12 {
+                self.wall_z[k] = 0.0;
+            }
             if self.wall_y[k].abs() < 1e-12 {
                 self.wall_y[k] = 0.0;
             }
@@ -876,6 +1002,22 @@ impl AirwayNetwork {
 
     pub fn noise_sources(&self) -> &[NoiseSource] {
         &self.noise
+    }
+
+    // The volume source trails the moving wall by a few ms. The
+    // cell it was meant for can already be sealed. Use the current
+    // opening, sliding the tail into adjacent open cells. As in
+    // the raw split a completely sealed pocket yields laterally.
+    fn spill_tail(&mut self, k: usize, velocity: f64) {
+        let weight = |i: usize| gap_fraction(self.amin[i], self.squeeze_area);
+        let keep = weight(k);
+        self.flow_sum[k] += keep * velocity;
+        let adj = &self.nbr_list[self.nbr_start[k]..self.nbr_start[k + 1]];
+        let open = adj.iter().map(|&m| weight(m)).sum::<f64>();
+        let share = velocity * (1.0 - keep) / js_max(1.0, open);
+        for &m in adj {
+            self.flow_sum[m] += share * weight(m);
+        }
     }
 
     // ---------------------------------------------------------------- per-sample step
@@ -984,8 +1126,18 @@ impl AirwayNetwork {
                 self.vol_src1[k] += c * (self.spill[k] - self.vol_src1[k]);
                 let s1 = self.vol_src1[k];
                 self.vol_src2[k] += c * (s1 - self.vol_src2[k]);
-                self.flow_sum[k] += self.vol_src2[k];
+                let vel = self.vol_src2[k];
+                if self.slit_width > 0.0 && self.amin[k] < sq && vel != 0.0 {
+                    self.spill_tail(k, vel);
+                } else {
+                    self.flow_sum[k] += vel;
+                }
             }
+        }
+
+        if let Some(entrance) = self.entrance {
+            let node_static = &self.node_static;
+            entrance.add_mass(&self.dx, &mut self.half_l, |i| held && node_static[i]);
         }
 
         // 2) turbulence noise → series pressure sources
@@ -1060,7 +1212,12 @@ impl AirwayNetwork {
                     let ib = inv_a[b];
                     l = half_rho * (half_l[a] + half_l[b]);
                     // viscous: R = S·l/A² · sqrt(ρμω/2) with S = perimeter of each half-section
-                    r = 0.5 * visc * (half_r[a] + half_r[b]);
+                    r = if self.slit_width > 0.0 && a_eff < self.squeeze_area {
+                        0.5 * (slit_loss(visc * half_r[a], aa, ma, self.dx[a], self.slit_width)
+                            + slit_loss(visc * half_r[b], ab, mb, self.dx[b], self.slit_width))
+                    } else {
+                        0.5 * visc * (half_r[a] + half_r[b])
+                    };
                     // Borda–Carnot: the jet leaving the narrowest point of the upstream node expands into
                     // the downstream node (sub-section minima make short constrictions lossy as they should be)
                     let ima = inv_amin[a];
@@ -1147,6 +1304,13 @@ impl AirwayNetwork {
         }
 
         // 4) walls (velocity at half step from p(n), displacement integrates)
+        if let Some(end) = self.end_wall {
+            let WallParams { mass, resistance, stiffness } = end.wall;
+            let drive = self.p[end.node] - stiffness * self.end_y;
+            self.end_v = (drive + (mass * inv_t - 0.5 * resistance) * self.end_v) / (mass * inv_t + 0.5 * resistance);
+            self.end_y += self.end_v * t;
+            self.flow_sum[end.node] -= self.end_v * end.area;
+        }
         let mut wall_rad_sum = 0.0;
         for k in 0..n {
             if !self.has_wall[k] {
@@ -1154,11 +1318,27 @@ impl AirwayNetwork {
             }
             let m = self.wall_m[k];
             let r = self.wall_r[k];
-            let v = ((m * inv_t - 0.5 * r) * self.wall_v[k] + self.p[k] - self.wall_k[k] * self.wall_y[k]) / (m * inv_t + 0.5 * r);
+            // A mechanical contact no longer pumps air. Apply
+            // the same coupling to pressure and volume velocity.
+            let wet = if self.slit_width > 0.0 && self.amin[k] < min_a {
+                gap_fraction(self.amin[k], min_a)
+            } else {
+                1.0
+            };
+            // The spring sees the full motion at first. As z follows
+            // y, the relaxing part only resists their difference.
+            let y = self.wall_y[k];
+            let mut pull = self.wall_k[k] * y;
+            if let Some(w) = self.relaxation && w.applies(k) {
+                let z = &mut self.wall_z[k];
+                pull -= w.delta * *z;
+                *z += w.step * (y - *z);
+            }
+            let v = ((m * inv_t - 0.5 * r) * self.wall_v[k] + wet * self.p[k] - pull) / (m * inv_t + 0.5 * r);
             self.wall_v[k] = v;
             self.wall_y[k] += t * v;
             let sa = if self.area[k] > min_a { self.sqrt_a[k] } else { sqrt(min_a) };
-            let uw = self.wall_perim[k] * sa * self.dx[k] * v;
+            let uw = self.wall_perim[k] * sa * self.dx[k] * v * wet;
             self.wall_u[k] = uw;
             self.flow_sum[k] -= uw;
             wall_rad_sum += uw * self.wall_rad[k];
@@ -1258,8 +1438,16 @@ impl AirwayNetwork {
             let u = self.u[s.src];
             let mut amp = 0.0;
             if a > self.closed_area {
-                // Re = v·d_h/ν with d_h = 2√(A/π) → Re = |U|·2/(ν·√(πA))
-                let re = (u.abs() * 2.0) / (NU * sqrt(PI * a));
+                // Re = v·d_h/ν with hydraulic diameter d_h = 4A/P. As the folds
+                // meet, the opening is a long slit. Use the width w already
+                // used for its viscous loss. A circle overstates the jet speed
+                // scale, especially near closure. Other ports stay circular.
+                let mut half = sqrt(PI * a);
+                if self.slit_contact > 0.0 && self.port_slit[s.src] > 0.0 {
+                    let w = self.port_slit[s.src];
+                    half += self.slit_contact * (w + a / w - half);
+                }
+                let re = (u.abs() * 2.0) / (NU * half);
                 if re > RE_CRIT {
                     let x = re * re - RE_CRIT * RE_CRIT;
                     amp = (s.gain * scale * x) / (1.0 + x / sat); // bounded growth at very high Re
@@ -1275,8 +1463,21 @@ impl AirwayNetwork {
             if amp == 0.0 {
                 continue;
             }
-            let v = amp * s.lp2;
+            let mut v = amp * s.lp2;
             if u >= 0.0 {
+                let (begin, n, mix) = self.aspiration;
+                if mix > 0.0 && n > 1 && self.port_slit[s.src] > 0.0 {
+                    // One pressure fluctuation over an extended region. Keep
+                    // the integral constant as the mesh or body size changes.
+                    let step = v * mix / (n - 1) as f64;
+                    let region = &mut self.psrc[begin..begin + n];
+                    region[0] += 0.5 * step;
+                    for p in &mut region[1..n - 1] {
+                        *p += step;
+                    }
+                    region[n - 1] += 0.5 * step;
+                    v *= 1.0 - mix;
+                }
                 self.psrc[s.fwd] += v;
             } else {
                 self.psrc[s.bwd] -= v;
@@ -1298,6 +1499,10 @@ impl AirwayNetwork {
         let visc = sqrt((RHO * MU * self.viscous_omega) / 2.0) * self.viscous_scale;
         let a_t = &self.area_target;
         let dx = &self.dx_target;
+        let mut half_l: Vec<_> = (0..n).map(|i| dx[i] * (1.0 / js_max(a_t[i], 1e-6))).collect();
+        if let Some(entrance) = self.entrance {
+            entrance.add_mass(dx, &mut half_l, |_| false);
+        }
         let mut l = vec![0.0; nb];
         let mut r = vec![0.0; nb];
         let mut open = vec![false; nb];
@@ -1307,12 +1512,21 @@ impl AirwayNetwork {
             let ia = 1.0 / js_max(a_t[a], 1e-6);
             let ib = 1.0 / js_max(a_t[b], 1e-6);
             if self.b_kind[j] == KIND_SERIES {
-                if js_min(a_t[a], a_t[b]) < self.closed_area {
+                let ma = js_min(a_t[a], self.amin_target[a]);
+                let mb = js_min(a_t[b], self.amin_target[b]);
+                let slit = self.slit_width > 0.0 && js_min(ma, mb) < self.squeeze_area;
+                if js_min(a_t[a], a_t[b]) < self.closed_area || slit && js_min(ma, mb) < self.closed_area {
                     continue;
                 }
                 open[j] = true;
-                l[j] = 0.5 * RHO * (dx[a] * ia + dx[b] * ib);
-                r[j] = 0.5 * visc * (self.wall_perim[a] * dx[a] * sqrt(a_t[a]) * ia * ia * self.visc_f[a] + self.wall_perim[b] * dx[b] * sqrt(a_t[b]) * ib * ib * self.visc_f[b]);
+                l[j] = 0.5 * RHO * (half_l[a] + half_l[b]);
+                let surface = |k: usize, i: f64| self.wall_perim[k] * dx[k] * sqrt(a_t[k]) * i * i * self.visc_f[k];
+                r[j] = if slit {
+                    0.5 * (slit_loss(visc * surface(a, ia), a_t[a], ma, dx[a], self.slit_width)
+                        + slit_loss(visc * surface(b, ib), a_t[b], mb, dx[b], self.slit_width))
+                } else {
+                    0.5 * visc * (surface(a, ia) + surface(b, ib))
+                };
             } else {
                 let ap = self.port_area_target[j];
                 if ap < self.closed_area {
@@ -1321,7 +1535,7 @@ impl AirwayNetwork {
                 open[j] = true;
                 let ip = 1.0 / ap;
                 let len = self.port_len[j];
-                l[j] = RHO * len * ip + if self.port_half[j] { 0.5 * RHO * (dx[a] * ia + dx[b] * ib) } else { 0.0 };
+                l[j] = RHO * len * ip + if self.port_half[j] { 0.5 * RHO * (half_l[a] + half_l[b]) } else { 0.0 };
                 let w = self.port_slit[j];
                 r[j] = (if w > 0.0 { 12.0 * MU * len * w * w * ip * ip * ip } else { visc * 2.0 * sqrt(PI) * len * sqrt(ap) * ip * ip }) + self.port_extra_r[j];
             }
@@ -1331,7 +1545,12 @@ impl AirwayNetwork {
         for k in 0..n {
             let a = js_max(a_t[k], self.min_node_area);
             c[k] = (a * dx[k]) / RHO_C2;
-            wall_area[k] = if self.has_wall[k] { self.wall_perim[k] * sqrt(a) * dx[k] } else { 0.0 };
+            let wet = if self.slit_width > 0.0 {
+                gap_fraction(js_min(a_t[k], self.amin_target[k]), self.min_node_area)
+            } else {
+                1.0
+            };
+            wall_area[k] = if self.has_wall[k] { self.wall_perim[k] * sqrt(a) * dx[k] * wet * wet } else { 0.0 };
         }
         LinearElements {
             n_nodes: n,
@@ -1347,6 +1566,8 @@ impl AirwayNetwork {
             wall_r: self.wall_r.clone(),
             wall_k: self.wall_k.clone(),
             wall_rad: self.wall_rad.clone(),
+            relaxation: self.relaxation,
+            end_wall: self.end_wall,
             fixed: self.fixed.clone(),
             rad_nodes: self.rad_nodes.clone(),
             rad_area: self.rad_nodes.iter().map(|&k| js_max(a_t[k], 1e-4)).collect(),
@@ -1360,14 +1581,176 @@ impl AirwayNetwork {
 
     /// Reset all acoustic state.
     pub fn reset(&mut self) {
+        self.end_y = 0.0;
+        self.end_v = 0.0;
         self.p.fill(0.0);
         self.u.fill(0.0);
         self.mom.fill(0.0);
         self.l_prev.fill(0.0);
         self.wall_y.fill(0.0);
+        self.wall_z.fill(0.0);
         self.wall_v.fill(0.0);
         self.rad_ul.fill(0.0);
         self.rad_l_prev.fill(0.0);
         self.rad_prev_total = 0.0;
+    }
+}
+
+// Surface losses alone allow air to flow until a near closure
+// shuts in a single sample. In a thin gap the two boundary layers
+// meet. Integrate parallel-plate resistance 12μw²/A³ along a
+// linear taper from the minimum to the opposite area 2Ā - Amin.
+fn slit_loss(surface: f64, mean: f64, min: f64, dx: f64, width: f64) -> f64 {
+    let product = min * (2.0 * mean - min);
+    js_max(surface, 12.0 * MU * width * width * dx * mean / (product * product))
+}
+
+// Let air and tissue decouple smoothly as the minimum area
+// falls below the volume floor. Geometry is nonnegative.
+fn gap_fraction(min: f64, floor: f64) -> f64 {
+    let x = js_min(min / floor, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics::WALL_SOFT;
+
+    #[test]
+    fn sustained_pressure_relaxes_only_the_selected_walls() {
+        let mut net = AirwayNetwork::new(48_000.);
+        net.add_tube(TubeSpec::new("soft", 3, 4.5, Area::Uniform(2.)).wall(Some(WALL_SOFT)));
+        net.finalize();
+        net.relaxation = Some(WallRelaxation::new(net.fs, 1, 1, 2.4e5, 0.0045));
+        let load = 6000.;
+        net.begin_block(48_000);
+        for _ in 0..48_000 {
+            net.p.fill(load);
+            net.step();
+        }
+        for (k, expected) in [0.02, 0.10, 0.02].into_iter().enumerate() {
+            assert!((net.wall_y[k] - expected).abs() < 1e-6, "node {k} moved {} cm", net.wall_y[k]);
+        }
+        assert!((net.wall_z[1] - 0.10).abs() < 1e-6);
+        net.reset();
+        assert!(net.wall_z.iter().all(|&z| z == 0.));
+    }
+
+    #[test]
+    fn releasing_relaxation_preserves_wall_force_and_velocity() {
+        let mut net = AirwayNetwork::new(48_000.);
+        net.add_tube(TubeSpec::new("soft", 3, 4.5, Area::Uniform(2.)).wall(Some(WALL_SOFT)));
+        net.finalize();
+        let walls = WallRelaxation::new(net.fs, 1, 1, 2.4e5, 0.0045);
+        net.set_wall_relaxation(Some(walls));
+        net.wall_y.fill(0.08);
+        net.wall_z[1] = 0.09;
+        net.wall_v[1] = -0.21;
+        let force = net.wall_k[1] * net.wall_y[1] - walls.delta * net.wall_z[1];
+        net.set_wall_relaxation(None);
+        assert!((net.wall_k[1] * net.wall_y[1] - force).abs() < 1e-9);
+        assert_eq!(net.wall_v[1], -0.21);
+        assert_eq!(net.wall_z[1], 0.);
+        assert_eq!(net.wall_y[0], 0.08);
+        assert_eq!(net.wall_y[2], 0.08);
+    }
+
+    #[test]
+    fn relaxing_walls_give_the_same_response_in_the_time_and_frequency_solvers() {
+        let mut net = AirwayNetwork::new(96_000.);
+        let tube = net.add_tube(TubeSpec::new("mouth", 12, 15., Area::Uniform(2.)).wall(Some(WALL_SOFT)));
+        net.add_radiation(tube.last_node());
+        net.finalize();
+        net.relaxation = Some(WallRelaxation::new(net.fs, 0, 11, 2.4e5, 0.0045));
+        check_radiated_flow(&mut net, &[70., 410.]);
+    }
+
+    #[test]
+    fn a_yielding_blind_pocket_loads_the_tract_in_both_solvers() {
+        use crate::airway::frequency::transfer_function;
+        let mut net = AirwayNetwork::new(192_000.);
+        let tube = net.add_tube(TubeSpec::new("mouth", 12, 15., Area::Uniform(2.)).wall(Some(WALL_SOFT)));
+        let side = net.add_tube(TubeSpec::new("pocket", 3, 2., Area::Uniform(0.9)).wall(Some(WALL_SOFT)));
+        net.connect(tube.node(2), side.first_node());
+        net.add_radiation(tube.last_node());
+        net.finalize();
+        let gain = |net: &AirwayNetwork| transfer_function(&net.linear_elements(), 0, &[580.], &[]).mag[0];
+        let rigid = gain(&net);
+        net.set_end_wall(Some(EndWall {
+            node: side.last_node(),
+            area: 0.68,
+            wall: WallParams { mass: 0.057, resistance: 150., stiffness: 8.0e4 / 0.057 },
+        }));
+        assert!(gain(&net) < rigid);
+        check_radiated_flow(&mut net, &[420., 580., 800.]);
+        assert_ne!(net.end_v, 0.);
+        net.reset();
+        assert_eq!((net.end_y, net.end_v), (0., 0.));
+        net.end_y = 0.001;
+        net.end_v = -0.15;
+        net.set_end_wall(None);
+        assert_eq!((net.end_y, net.end_v), (0., 0.));
+        assert_eq!(gain(&net), rigid);
+    }
+
+    fn check_radiated_flow(net: &mut AirwayNetwork, frequencies: &[f64]) {
+        use crate::airway::frequency::transfer_function;
+        use crate::math::{cos, hypot, sin};
+        let el = net.linear_elements();
+        for &hz in frequencies {
+            let expected = transfer_function(&el, 0, &[hz], &[]).mag[0];
+            net.reset();
+            let frames = (net.fs / 10.) as usize;
+            net.begin_block(3 * frames);
+            let (mut x, mut y) = (0., 0.);
+            // Small sinusoidal volume source. Allow the onset to decay.
+            for i in 0..3 * frames {
+                let phase = 2. * PI * hz * i as f64 / net.fs;
+                net.ext_flow[0] = 0.01 * sin(phase);
+                net.step();
+                if i >= 2 * frames {
+                    x += net.rad_prev_total * sin(phase);
+                    y += net.rad_prev_total * cos(phase);
+                }
+            }
+            let measured = 2. * hypot(x, y) / (0.01 * frames as f64);
+            assert!((measured / expected - 1.).abs() < 0.00025, "{hz} Hz, {measured} vs {expected}");
+        }
+    }
+
+    #[test]
+    fn entrance_mass_survives_resampling_without_changing_volume() {
+        // The first branch is a port. It shares the first section
+        // with a series branch, even if the entrance fits in one cell.
+        for n in [2, 5, 10] {
+            let mut net = AirwayNetwork::new(192_000.);
+            let inlet = net.add_pressure_node("inlet");
+            let tube = net.add_tube(TubeSpec::new("tract", n, 2.5, Area::Uniform(1.3)));
+            let port = net.add_port(inlet, tube.first_node(), PortSpec::new(0.1, 0.3));
+            net.finalize();
+            net.set_tube_targets(tube, &vec![1.3; n], Some(2.), None);
+            let plain = net.linear_elements();
+            net.entrance = Some(Entrance { tube, length: 0.72, excess: 1.4 });
+            let corrected = net.linear_elements();
+            assert_eq!(plain.c, corrected.c);
+            assert_eq!(plain.r, corrected.r);
+            let extra = |j: usize| (corrected.l[j] - plain.l[j]) / RHO;
+            assert!((extra(port) - 0.5 * 1.4 * (2. / n as f64).min(0.72)).abs() < 1e-12);
+            assert!(((0..net.n_branches).map(extra).sum::<f64>() - 0.72 * 1.4).abs() < 1e-12);
+            net.begin_block(8);
+            for _ in 0..8 {
+                net.step();
+            }
+            for (l, target) in net.l_prev.iter().zip(&corrected.l) {
+                assert!((l - target).abs() < 1e-12);
+            }
+            net.entrance = None;
+            net.begin_block(1);
+            net.step();
+            for (l, target) in net.l_prev.iter().zip(&plain.l) {
+                assert!((l - target).abs() < 1e-12);
+            }
+        }
     }
 }

@@ -29,7 +29,7 @@ type Params = Record<string, number>;
 interface Snapshot {
   revision: number;
   syllablesVersion: number;
-  settings: { lyrics: string; body: BodyMix; mode: "sing" | "play" | "speak" | "beatbox"; artic: Partial<HumanArtic>; tipFree: boolean; voiced: boolean; f0: number; speech: { text: string; ipa: boolean; rate: number }; beat: { steps: (BeatStep | null)[]; bpm: number; swing: number; preset: string | null; mic: boolean; follow: boolean } };
+  settings: { lyrics: string; body: BodyMix; mode: "sing" | "play" | "speak" | "beatbox"; artic: Partial<HumanArtic>; tipFree: boolean; voiced: boolean; f0: number; speech: { text: string; ipa: boolean; california: boolean; rate: number }; beat: { steps: (BeatStep | null)[]; bpm: number; swing: number; preset: string | null; mic: boolean; follow: boolean } };
   params: Params;
   syllables: Syllable[];
   cursor: number;
@@ -92,8 +92,8 @@ function adopt(s: Snapshot): void {
   useStore.setState({ started: true, mode: s.settings.mode, body: s.settings.body, source, artic, tipFree: s.settings.tipFree, volume: dbToVolume(s.params.gain), hold: false, heldNotes: [], mic, beat: { ...beat, playing: false, following: false, hostBpm: 0 } });
   useSing.setState({ lyrics: s.settings.lyrics, syllables: s.syllables, cursor: s.cursor, vibrato: s.params.vibrato });
   linesGeneration = s.speech.generation;
-  const { text, ipa, rate } = s.settings.speech;
-  useSpeech.setState({ text, ipa, rate, lines: s.speech.lines, cursor: s.speechCursor });
+  const { text, ipa, california, rate } = s.settings.speech;
+  useSpeech.setState({ text, ipa, california, rate, lines: s.speech.lines, cursor: s.speechCursor });
 }
 
 /** Host values, for the parameters not being moved here. */

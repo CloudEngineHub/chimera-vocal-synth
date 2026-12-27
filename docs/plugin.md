@@ -458,11 +458,13 @@ goes back to the first size.
 Each note says the next line, as a note in Sing sings the next syllable. A line is what's between
 line breaks, and punctuation inside one makes phrases with pauses, as on the website.
 
-- **Lines are planned on the main thread**, when the text, the IPA toggle, the rate or the body
-  changes, and at `initialize`: `to_phrases` (or the IPA tokenizer) then `plan_phrases`, for
-  `default_f0(body)`. The audio thread gets a `Vec<Vec<Gesture>>` through `Pending`, and hands the old
-  one back through a `retired` slot. A note only calls `Engine::schedule`, which copies into reserved
-  buffers, so it allocates nothing. A line is cut at `MAX_SCHEDULE` (4000) gestures, about a minute.
+- **Lines are planned on the main thread** at `initialize` and when the text, IPA toggle, English voice,
+  rate or body changes. The CHIMERA voice and IPA use `plan_phrases`. The California voice returns
+  the pronunciation and score from `california::read`. Both use `default_f0(body)`. Switching
+  voices keeps the line cursor. Older projects open on CHIMERA. The audio thread gets a
+  `Vec<Vec<Gesture>>` through `Pending` and hands the old one back through a `retired` slot.
+  A note only calls `Engine::schedule`, which copies into reserved buffers, so it allocates
+  nothing. A line is cut at `MAX_SCHEDULE` (4000) gestures. For longer passages, use line breaks.
 - **The key transposes, like a sampler.** C4 (60) speaks at the body's natural pitch; each semitone
   moves the whole contour through `HumanVoice::bend`, on top of the pitch wheel. A plan isn't rebuilt
   per note. Velocity does nothing here.
@@ -568,7 +570,7 @@ gain. The default pattern peaked at +5 dBFS, and a host's bounce at 0 dB Gain cl
 a peak limiter at -1 dBFS (instant attack, 50 ms release). It changes nothing that stays under that,
 except the 50 ms or so after a peak it turned down, while it lets go.
 
-**State.** `Settings` gains `speech { text, ipa, rate, startLine }` and `beat { steps, bpm, swing,
+**State.** `Settings` gains `speech { text, ipa, california, rate, startLine }` and `beat { steps, bpm, swing,
 preset, mic, follow }`, each with defaults, so older projects load. `playing` isn't saved. In
 Beatbox `Core::apply_artic` applies `beat_ready(body)` on the audio thread as part of the mode
 (and body) change, without overwriting Play's host parameters or `Settings.artic`.

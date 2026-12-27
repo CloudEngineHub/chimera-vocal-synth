@@ -34,6 +34,8 @@ for tests and the `chimera` CLI.
   screen. Latin-script language is chosen with one shared setting for Speak and Sing; Spanish has
   Neutro, Rioplatense and Castellano presets. In IPA mode a notice under the box lists the symbols
   and marks the voice doesn't say (`chimera render speech` prints the same as warnings).
+  For English text, switch from CHIMERA's own voice to [**California**](docs/california.md)
+  to try a connected Southern California reading.
 - **Sing**: type words and the **Sing** button sings them to a tune picked by its mood, each line
   fitted to a phrase of it (Tempo and Key on the Voice screen); **Record video** sings it again into a
   9:16 clip to share. The keys sing the same words a syllable at a time, legato or not, onto a
@@ -122,6 +124,7 @@ so renders work without the checkout (`chimera licenses` prints their notices).
   display look.
 - [docs/csd-comparison.md](docs/csd-comparison.md): scoring the voice against the Children's
   Song Dataset.
+- [California English](docs/california.md) covers the listening examples, speech controls and pronunciation rules.
 - [docs/speech-comparison.md](docs/speech-comparison.md): scoring the speech against real
   speakers, phone by phone (the TSP speech database).
 - [docs/russian.md](docs/russian.md): how Russian text is read, and what is approximate.

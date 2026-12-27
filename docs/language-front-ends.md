@@ -23,6 +23,10 @@ This is the shared design for languages (#40), and the first steps of #32 live i
 Korean and Mandarin need (`ɕ ʑ tɕ dʑ tʂ dʐ ɥ`, step 3), aspiration as the front end's call
 (step 1, with #73), and pitch bends for tones (step 4).
 
+[California English](california.md) is a reading style for **Speak**. It shares the English
+dictionary and runs its connected-speech and pitch rules on spoken phrases only.
+Choosing a speech voice leaves the lyric router and note timing alone.
+
 ## The built-in front ends
 
 | Script | Front end | Needs | Where |

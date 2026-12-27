@@ -46,7 +46,7 @@ const BREATH_SUNG_AT: f64 = 0.06;
 /// through constrictions of 0.10-0.18. The pressure behind the constriction then rises and the
 /// voicing weakens by itself, most in /z/, whose constriction is the narrowest. 0.12-0.14 match the
 /// TSP speakers' voicing better; `an_f_does_not_click` stops them (hill-climb log, experiments 23 and 32).
-const VOICED_FRICATIVE_OPENING: f64 = 0.09;
+pub(super) const VOICED_FRICATIVE_OPENING: f64 = 0.09;
 /// /ð/ after a nasal keeps a small opening: the speakers' has no dip there, nasal level throughout, and
 /// this reads about their level (hill-climb log, experiment 24).
 const DH_OPENING: f64 = 0.035;
@@ -81,6 +81,7 @@ pub fn expand(ipa: &str) -> Option<&'static [&'static str]> {
         "ɔɪ" => &["ɔ", "ɪ"],
         "eɪ" => &["e", "i"],
         "oʊ" => &["o", "u"],
+        "o̟ʊ" => &["o̟", "u"],
         // Spanish falling diphthongs (real offglides [i u], as Spanish requires)
         "ai" => &["a", "i"],
         "au" => &["a", "u"],
@@ -187,14 +188,40 @@ pub fn diphthong_parts(ipa: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// Vowels between two calibrated ones (the narrow transcriptions California reads, e.g. æ̝):
+/// interpolate these two tongue, jaw and lip configurations of the current body. The
+/// fraction belongs to the second posture. Fronting keeps rounded lips on both endpoints.
+pub(in crate::phonetics) fn vowel_blend(ipa: &str) -> Option<(&'static str, &'static str, f64)> {
+    Some(match ipa {
+        "ɑ̹" => ("ɑ", "ɒ", 0.72),
+        "æ̝" => ("æ", "e", 0.17),
+        "æ̠" => ("æ̞", "a", 0.70),
+        "o̟" => ("o", "œ", 0.49),
+        "ʉ̟" => ("u", "y", 0.90),
+        "u̟" => ("u", "y", 0.69),
+        // Advance the tongue with a small lip opening. Moving toward
+        // open-mid /œ/ put F1 about 60 Hz too high in "good" and "put".
+        "ʊ̟" => ("ʊ", "ø", 0.55),
+        "ʌ̟" => ("ʌ", "ɐ", 0.80),
+        "ɪ̞" => ("ɪ", "ɛ", 0.26),
+        "ɛ̞" => ("ɛ", "æ̞", 0.17),
+        _ => return None,
+    })
+}
+
 pub fn is_vowel(ipa: &str, body: BodyMix) -> bool {
     let t = vowel_table();
-    body.weights().iter().any(|(b, w)| *w > 0.0 && t.get(b.as_str()).is_some_and(|t| t.contains_key(ipa))) || expand(ipa).is_some()
+    body.weights().iter().any(|(b, w)| *w > 0.0 && t.get(b.as_str()).is_some_and(|t| t.contains_key(ipa)))
+        || expand(ipa).is_some()
+        || vowel_blend(ipa).is_some()
 }
 
 /// The calibrated articulation of a vowel for a body: between presets, the presets' calibrated
 /// articulations blended by the body's weights.
 pub fn vowel_artic(ipa: &str, body: BodyMix) -> Option<ArticPatch> {
+    if let Some((a, b, w)) = vowel_blend(ipa) {
+        return Some(ArticPatch::blend(&[(1.0 - w, vowel_artic(a, body)?), (w, vowel_artic(b, body)?)]));
+    }
     if let Some(b) = body.preset() {
         return preset_vowel_artic(ipa, b);
     }
@@ -416,19 +443,35 @@ fn english_stop_aspirates(input: &[Segment], i: usize, body: BodyMix) -> bool {
 }
 
 pub fn plan_utterance(input: &[Segment], o: &PlanOptions) -> Plan {
+    plan_utterance_indexed(input, o, None, |_| {})
+}
+
+/// An optional index into the consonant gestures of each expanded segment,
+/// with a final end offset. Their ramps overlap adjacent phones by design:
+/// neither start nor release time identifies the owner in a fast cluster.
+///
+/// A front end can protect short intervals after the duration rules,
+/// while there is still one duration per input phone.
+pub(super) fn plan_utterance_indexed(
+    input: &[Segment],
+    o: &PlanOptions,
+    starts: Option<&mut Vec<usize>>,
+    adjust: impl FnOnce(&mut [f64]),
+) -> Plan {
     let body = o.body;
     // English speech's own rules: for a whole English plan, or for the segments English Speak's
     // reader said inside another language's phrase
     let speech = o.sung != Some(true) && o.open_end != Some(true);
     let english_speech: Vec<bool> = input.iter().map(|s| speech && (o.english_speech || s.english)).collect();
     // durations by the Klatt rules, on whole segments (diphthongs before they are split)
-    let durs = speech_durations(input, |s| {
+    let mut durs = speech_durations(input, |s| {
         if is_vowel(&s.ipa, body) {
             return SegInfo { vowel: true, ..Default::default() };
         }
         let d = phoneme(&s.ipa, body);
         SegInfo { vowel: false, manner: d.map(|d| d.manner), voiced: Some(d.is_some_and(|d| d.voicing == Voicing::Voiced)), dur: d.map(|d| d.dur), aspirated: s.aspirated, vot: s.vot }
     }, &english_speech, o.lang);
+    adjust(&mut durs);
     let timed = input.iter().zip(&durs).enumerate().map(|(i, (s, d))| {
         // Resolve English's contextual default before expanding diphthongs. Timed singing
         // and live notes keep their existing release rule, as do front ends with their own timing.
@@ -458,13 +501,23 @@ pub fn plan_utterance(input: &[Segment], o: &PlanOptions) -> Plan {
     });
     let mut gestures = Vec::new();
     let mut segments = Vec::with_capacity(input.len());
-    let timing = plan_timed(timed, o, &mut gestures, Some(&mut segments));
+    let timing = append_timed(timed, o, &mut gestures, Some(&mut segments), starts);
     Plan { gestures, segments, end: timing.end }
 }
 
 /// [`plan_utterance`] after the durations are known: appends the gestures to `gestures` and, if
 /// given, the timeline to `planned` (which allocates, for its strings).
-pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOptions, gestures: &mut Vec<Gesture>, mut planned: Option<&mut Vec<PlannedSegment>>) -> Timing {
+pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOptions, gestures: &mut Vec<Gesture>, planned: Option<&mut Vec<PlannedSegment>>) -> Timing {
+    append_timed(input, o, gestures, planned, None)
+}
+
+fn append_timed<'a>(
+    input: impl Iterator<Item = TimedSegment<'a>>,
+    o: &PlanOptions,
+    gestures: &mut Vec<Gesture>,
+    mut planned: Option<&mut Vec<PlannedSegment>>,
+    mut starts: Option<&mut Vec<usize>>,
+) -> Timing {
     let rate = o.rate.unwrap_or(1.0);
     let body = o.body;
     // what this call adds, for the speaking rate's shortening below
@@ -540,6 +593,9 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
     // utterance-initial/final consonants: lend them the nearest vowel's body posture
     // ---- consonant gestures
     for (i, s) in segs.iter().enumerate() {
+        if let Some(index) = starts.as_deref_mut() {
+            index.push(gestures.len());
+        }
         let Span { t0, t1 } = times[i];
         let dur = t1 - t0;
         if let Some(planned) = planned.as_deref_mut() {
@@ -717,6 +773,9 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
                 gestures.push(Gesture::new(t0, voiced_again, PALATAL_RAMP, PALATAL_RAMP, PALATAL_STRENGTH, artic_targets(&tg)).label("palatalized"));
             }
         }
+    }
+    if let Some(index) = starts {
+        index.push(gestures.len());
     }
     let open_end = o.open_end == Some(true);
     let sung = o.sung == Some(true);

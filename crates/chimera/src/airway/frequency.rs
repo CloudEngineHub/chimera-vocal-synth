@@ -98,13 +98,29 @@ pub fn transfer_function(el: &LinearElements, inject: usize, freqs: &[f64], cut:
             w_yi[k] = 0.0;
             if el.wall_area[k] > 0.0 {
                 // Y = S / (r + j(ωm − k/ω))
-                let zr = el.wall_r[k];
-                let zi = w * el.wall_m[k] - el.wall_k[k] / w;
+                let mut zr = el.wall_r[k];
+                let mut stiffness = el.wall_k[k];
+                if let Some(relax) = el.relaxation && relax.applies(k) {
+                    // The displacement z lags y by 1 / (1 + jωτ).
+                    // Subtract Δk / (jω(1 + jωτ)) from the impedance.
+                    let x = w * relax.seconds;
+                    let delta = relax.delta / (1.0 + x * x);
+                    stiffness -= delta;
+                    zr += delta * relax.seconds;
+                }
+                let zi = w * el.wall_m[k] - stiffness / w;
                 let d = zr * zr + zi * zi;
                 w_yr[k] = (el.wall_area[k] * zr) / d;
                 w_yi[k] = (-el.wall_area[k] * zi) / d;
                 gr += w_yr[k];
                 gi += w_yi[k];
+            }
+            if let Some(end) = el.end_wall && k == end.node {
+                let zr = end.wall.resistance;
+                let zi = w * end.wall.mass - end.wall.stiffness / w;
+                let d = zr * zr + zi * zi;
+                gr += end.area * zr / d;
+                gi -= end.area * zi / d;
             }
             rad_yr[k] = 0.0;
             rad_yi[k] = 0.0;

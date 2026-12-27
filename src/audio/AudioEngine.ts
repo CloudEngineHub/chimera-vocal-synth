@@ -392,7 +392,7 @@ export class AudioEngine {
   }
 
   /** The text to say changed: Rust plans its lines. */
-  pluginSpeech(edit: { text?: string; ipa?: boolean; rate?: number }): void {
+  pluginSpeech(edit: { text?: string; ipa?: boolean; california?: boolean; rate?: number }): void {
     ipc({ type: "speech", ...edit });
   }
 
