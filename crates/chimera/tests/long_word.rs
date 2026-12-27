@@ -4,7 +4,8 @@
 //! before the fix and 0.01 s after (one desktop core, the test profile).
 use chimera::phonetics::Segment;
 use chimera::phonetics::durations::{SegInfo, klatt_durations};
-use chimera::phonetics::turkish;
+use chimera::phonetics::syllables::{FrontEnd, SyllableLang, syllabify_segments_lang};
+use chimera::phonetics::{russian, turkish};
 use std::time::Instant;
 
 #[test]
@@ -52,4 +53,44 @@ fn a_200k_letter_turkish_word_full_of_m_is_stressed_in_well_under_a_second() {
 fn a_200k_letter_turkish_word_is_split_into_sung_syllables_in_well_under_a_second() {
     let typed = "ba".repeat(100_000);
     read_fast("ba… sung", typed.len(), || turkish::lyrics_to_syllables(&typed).len());
+}
+
+/// Testing every suffix of a consonant run used to rebuild almost the same IPA string (#250).
+#[test]
+fn a_long_cluster_keeps_the_longest_legal_onset() {
+    let mut segs = vec![Segment::new("a")];
+    segs.extend(std::iter::repeat_n(Segment::new("m"), 100_000));
+    segs.extend(["s", "p", "l", "a"].map(Segment::new));
+    for (lang, onset) in [(SyllableLang::English, 3), (SyllableLang::Spanish, 2)] {
+        read_fast("m… + spl", segs.len(), || {
+            let parts = syllabify_segments_lang(&segs, lang);
+            assert_eq!(parts[1].onset.len(), onset);
+            assert_eq!(parts[0].coda.len(), 100_003 - onset);
+            parts.len()
+        });
+    }
+}
+
+/// Russian can keep an arbitrarily long onset. A leading sonorant before it stays behind.
+#[test]
+fn russian_onsets_are_not_limited_to_dictionary_clusters() {
+    let typed = format!("а{}{}а", "мн".repeat(25_000), "кт".repeat(25_000));
+    read_fast("Russian sonorants and stops", 100_002, || {
+        let syllables = russian::Russian.word(&typed);
+        assert_eq!(syllables[0].coda.len(), 50_000);
+        assert_eq!(syllables[1].onset.len(), 50_000);
+        syllables.len()
+    });
+}
+
+/// The next obstruent still voices a stop through a long run of softness glides (#250).
+#[test]
+fn russian_voicing_skips_a_long_run_of_glides() {
+    let typed = format!("п{}ба", "й".repeat(100_000));
+    read_fast("Russian glides", 100_003, || {
+        let sounds = russian::word(&typed, false);
+        assert_eq!(sounds[0].ipa, "b");
+        assert_eq!(sounds.len(), 100_003);
+        sounds.len()
+    });
 }
