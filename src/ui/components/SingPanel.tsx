@@ -14,6 +14,7 @@ import { PianoRoll } from "./PianoRoll.tsx";
 import { SpectrumView } from "./SpectrumView.tsx";
 import { Chip, Screen } from "./Screen.tsx";
 import { LangPick } from "./LangPick.tsx";
+import { WordsField } from "./WordsField.tsx";
 import { EncoderPages } from "./Encoder.tsx";
 import { noteName } from "./VoiceControls.tsx";
 import type { InfoFn } from "./AnatomyView.tsx";
@@ -41,6 +42,7 @@ export const singInfo: InfoFn = (_m, _f, tele) => {
   return out;
 };
 
+/** The words to sing, and the syllables they become. */
 function Lyrics() {
   const lyrics = useSing((s) => s.lyrics);
   const lang = useSing((s) => s.lang);
@@ -52,19 +54,25 @@ function Lyrics() {
   const setCursor = useSing((s) => s.setCursor);
   const at = demo ? sungAt : -1;
   const done = demo ? sungAt : cursor;
+  // the syllables keep two rows, however many there are: the marked one's row is scrolled to the top
+  // when it's out of sight, so the next is in view too
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = list.current?.getBoundingClientRect();
+    const mark = list.current?.querySelector(".syl.now, .syl.next")?.getBoundingClientRect();
+    if (box && mark && (mark.top < box.top || mark.bottom > box.bottom)) list.current!.scrollTop += mark.top - box.top;
+  }, [done, syllables]);
   return (
     <div className="lyrics">
-      <textarea
+      <WordsField
         value={lyrics}
-        onChange={(e) => setLyrics(e.target.value)}
-        onKeyDown={(e) => e.stopPropagation()}
-        rows={Math.min(4, lyrics.split("\n").length)}
+        onChange={setLyrics}
         lang={lang}
-        aria-label="Lyrics to sing"
+        label="Lyrics to sing"
         placeholder="Type the words to sing"
         title="Sing sings these words to the tune, a line to each of its phrases. Each key sings the next syllable; hold a key while you press the next one to sing legato. A lone “-” between words holds a vowel over several notes; hyphens split a word your way (“ti-ger”)."
       />
-      <div className="syllables" role="group" aria-label="Syllables. Each note sings the marked one; choose another to start there.">
+      <div ref={list} className="syllables" role="group" aria-label="Syllables. Each note sings the marked one; choose another to start there.">
         {syllables.map((s, i) => (
           <span key={i} className={`syl-wrap${s.wordEnd ? " word-end" : ""}`}>
             <button
@@ -233,7 +241,7 @@ function SingActions() {
   const press = () => (playing || pending ? stop() : sing(tune));
   const share = clip && typeof navigator.canShare === "function" && navigator.canShare({ files: [clip.file] });
   return (
-    <ActionBar label="Song" onSpace={press}>
+    <ActionBar label="Song" onSpace={press} above={<Lyrics />}>
       <PrimaryButton label="Sing" playing={(!!playing || pending) && !recording} busy={recording ? "Recording…" : null} onClick={press} />
       <Menu
         label="Tune"
@@ -260,11 +268,12 @@ function SingActions() {
           Save
         </a>
       )}
+      <LyricsLang />
     </ActionBar>
   );
 }
 
-/** Sing mode's right column: the song button, the pitch roll, the lyrics, the spectrum with the ring, the song voice, the keys. */
+/** Sing mode's right column: the lyrics and the button that sings them, the pitch roll, the spectrum with the ring, the song voice, the keys. */
 export function SingRight() {
   // the pronouncing dictionary for the lyrics: here rather than on the mode switch, since the app
   // opens on Sing without one
@@ -273,13 +282,16 @@ export function SingRight() {
   const next = useSing((s) => (s.playing ? null : (s.syllables[s.cursor]?.text ?? null)));
   return (
     <div className="right right-sing">
-      {/* the plugin sings what the host plays: no tunes to sing or record */}
-      {!inPlugin && <SingActions />}
+      {/* the plugin sings what the host plays: no tunes to sing or record, so the words have a screen */}
+      {inPlugin ? (
+        <Screen className="s-lyrics" title="Lyrics">
+          <Lyrics />
+        </Screen>
+      ) : (
+        <SingActions />
+      )}
       <Screen watch className="s-roll" title="Pitch">
         <PianoRoll />
-      </Screen>
-      <Screen className="s-lyrics" title="Lyrics" tools={inPlugin ? undefined : <LyricsLang />}>
-        <Lyrics />
       </Screen>
       <Screen watch className="s-spec" title="Spectrum" sub={ring ? "Ring on" : ""}>
         <SpectrumView ring={ring} />

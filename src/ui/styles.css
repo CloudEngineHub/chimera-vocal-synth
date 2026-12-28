@@ -1619,8 +1619,6 @@ button.primary.large {
    DOM elements sits in flow and fills the body, so the screen grows to fit it. Absolutely
    positioned DOM content has no height of its own and ran over its neighbours when squeezed. */
 .screen-body > .enc-pages,
-.screen-body > .say,
-.screen-body > .lyrics,
 .screen-body > .pads {
   flex: 1 1 auto;
 }
@@ -2135,15 +2133,8 @@ input[type="range"]::-moz-range-thumb {
 /* ---------- Speak */
 .right-speak {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(min-content, 236fr) auto minmax(min-content, 190fr);
-  grid-template-areas: "act act" "say say" "score score" "chart chart" "tube folds";
-}
-
-.s-say { grid-area: say; }
-
-/* the text and its transcription: no floor, or the screen is mostly empty */
-.right-speak .s-say .screen-body {
-  min-height: 0;
+  grid-template-rows: auto minmax(min-content, 236fr) auto minmax(min-content, 190fr);
+  grid-template-areas: "act act" "score score" "chart chart" "tube folds";
 }
 
 /* a select is as wide as its longest option (here a whole sentence); this one always reads Examples */
@@ -2160,35 +2151,132 @@ input[type="range"]::-moz-range-thumb {
 .s-score { grid-area: score; }
 .s-chart { grid-area: chart; }
 
-/* the screen is the text box: its frame is the field's, and lights with the focus. Two lines of
-   words, and one kept for the transcription, so the screens below don't move at every Speak */
+/* what to say, then how it was read */
 .say {
-  padding: 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+}
+
+/* the text box, in Speak and Sing: the one bright frame that isn't a button. A copy of the words,
+   unseen in the same grid cell, makes it as tall as they are, between two limits: tall enough that a
+   sentence more or less moves nothing under it, and past the most the text scrolls */
+.words-field {
+  --line: 24px;
+  --pad: 10px;
+  --least: 2;
+  --most: 5;
+  flex: none;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 40px;
+  cursor: text;
+  background: rgba(79, 182, 242, 0.07);
+  border: 1px solid var(--blue);
+}
+
+.words-field > textarea,
+.words-field::after {
+  grid-area: 1 / 2;
+}
+
+.words-field::after {
+  content: attr(data-text) " ";
+  visibility: hidden;
+  min-height: calc(var(--least) * var(--line) + 2 * var(--pad));
+  max-height: calc(var(--most) * var(--line) + 2 * var(--pad));
   overflow: hidden;
 }
 
-.say textarea {
-  flex: none;
-  height: 48px;
-  min-height: 0;
-  resize: none;
+.words-field::after,
+.words-field textarea {
+  box-sizing: border-box;
+  /* a border, not padding: scrolled text stops short of the frame */
+  border: solid transparent;
+  border-width: var(--pad) 0;
   padding: 0;
-  border: 0;
+  font-family: var(--font);
   font-size: 18px;
-  line-height: 24px;
-  color: var(--ink);
+  font-weight: 500;
+  line-height: var(--line);
+  letter-spacing: 0.06em;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
-.say textarea:focus {
+.words-field textarea {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  resize: none;
+  background: none;
+  color: var(--ink);
+  scrollbar-width: thin;
+  scrollbar-color: var(--blue-dim) transparent;
+}
+
+.words-field textarea:focus {
   outline: none;
   box-shadow: none;
 }
 
-.s-say:focus-within {
-  border-color: var(--blue);
+.words-field:focus-within {
+  outline: 1px solid var(--blue);
+  box-shadow: 0 0 10px rgba(79, 182, 242, 0.45);
+}
+
+.words-prompt {
+  grid-area: 1 / 1;
+  padding: var(--pad) 0 0 12px;
+  font-size: 18px;
+  line-height: var(--line);
+  color: var(--blue);
+  user-select: none;
+}
+
+.words-clear {
+  appearance: none;
+  grid-area: 1 / 3;
+  align-self: start;
+  height: calc(var(--line) + 2 * var(--pad));
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--label);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.words-clear:hover {
+  color: var(--white);
+}
+
+/* how the words were read, or what IPA mode won't say: one line, kept while empty */
+.say-read {
+  flex: none;
+  display: flex;
+  height: 20px;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+/* it fades where there's more, and scrolls clear of the fade */
+.say-read {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+}
+.say-read::after {
+  content: "";
+  flex: 0 0 24px;
+}
+.say-read > * {
+  flex: none;
+}
+
+.say-read::-webkit-scrollbar {
+  display: none;
 }
 
 .say .transcription {
@@ -2197,22 +2285,17 @@ input[type="range"]::-moz-range-thumb {
   font-size: 14px;
   letter-spacing: 0.04em;
   text-shadow: 0 0 2px rgba(255, 179, 64, 0.6);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* the transcription, and under it what IPA mode did not say */
-.say-read {
-  flex: none;
-  min-width: 0;
+.say-skipped {
+  display: flex;
+  gap: 16px;
 }
 
 .say-skipped p {
-  margin: 2px 0 0;
+  margin: 0;
   font-size: 13px;
   color: var(--text-dim);
-  word-break: break-word;
 }
 
 .say-skipped-sym {
@@ -2324,7 +2407,7 @@ input[type="range"]::-moz-range-thumb {
 @media (max-width: 1100px) {
   .right-speak {
     grid-template-rows: none;
-    grid-template-areas: "act act" "say say" "score score" "chart chart" "tube folds";
+    grid-template-areas: "act act" "score score" "chart chart" "tube folds";
   }
   .right-speak .screen-body {
     min-height: 200px;
@@ -2334,65 +2417,44 @@ input[type="range"]::-moz-range-thumb {
 @media (max-width: 640px) {
   .right-speak {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "act" "say" "chart" "score" "tube" "folds";
+    grid-template-areas: "act" "chart" "score" "tube" "folds";
   }
-  .say {
-    min-height: 112px;
-  }
-  /* room to wrap here, rather than cut the transcription short */
-  .say .transcription {
-    white-space: normal;
+  .words-field {
+    --least: 3;
+    --most: 7;
   }
 }
 
 /* ---------- Sing */
-/* the words right under the button that sings them; the pitch roll only shows what was sung: a
+/* the pitch roll only shows what was sung: a
    smaller share than it had, so the song's button fits a 1280 x 800 window and the keys keep
    their room. 200fr to the keys' 172fr, as Play's charts: fr rows keep their ratio down to the
    keys' minimum, and at 240fr that stretched the roll 41 px past its own, so Sing scrolled on a
    desktop window that fit Play */
 .right-sing {
   grid-template-columns: minmax(0, 342fr) minmax(0, 342fr);
-  grid-template-rows: auto auto minmax(min-content, 200fr) auto minmax(min-content, 172fr);
-  grid-template-areas: "act act" "lyrics lyrics" "roll roll" "spec voice" "keys keys";
+  grid-template-rows: auto minmax(min-content, 200fr) auto minmax(min-content, 172fr);
+  grid-template-areas: "act act" "roll roll" "spec voice" "keys keys";
 }
 
 .s-roll { grid-area: roll; }
-.s-lyrics { grid-area: lyrics; }
+.s-lyrics { grid-area: act; }
 
 .screen-body > .roll-canvas {
   height: 100%;
 }
 
 .lyrics {
-  padding: 6px 14px 10px;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 
-/* as tall as the words: the song's button above took the room the old floor held empty */
-.s-lyrics .screen-body {
+/* the plugin's, on a screen of its own */
+.right-sing .s-lyrics .screen-body {
   min-height: 0;
-}
-
-/* a row per line of the song (up to four) */
-.lyrics textarea {
-  height: auto;
-  min-height: 30px;
-  resize: none;
-  padding: 1px 0 4px;
-  border-width: 0 0 1px;
-  /* 16 px: iOS zooms the page into a smaller field */
-  font-size: 16px;
-  line-height: 18px;
-  color: var(--ink);
-}
-
-.lyrics textarea:focus {
-  outline: none;
-  box-shadow: none;
-  border-color: var(--blue);
+  padding: 2px 12px 8px;
 }
 
 .lyrics .syllables {
@@ -2400,7 +2462,13 @@ input[type="range"]::-moz-range-thumb {
   flex-wrap: wrap;
   align-content: flex-start;
   gap: 4px 0;
+  /* two rows */
+  flex: none;
+  height: 54px;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--blue-dim) transparent;
 }
 
 .syl-wrap {
@@ -2463,6 +2531,22 @@ input[type="range"]::-moz-range-thumb {
   font-size: 11px;
 }
 
+/* the tune's menu gives way, so the bar is one row at 1280 px */
+.right-sing .act-row {
+  gap: 10px;
+}
+.right-sing .act-row > .menu {
+  flex: 1 1 150px;
+  min-width: 0;
+  max-width: 220px;
+}
+.right-sing .act-row > .menu select {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
 .right-sing .enc-label {
   font-size: 11px;
 }
@@ -2470,7 +2554,7 @@ input[type="range"]::-moz-range-thumb {
 @media (max-width: 1100px) {
   .right-sing {
     grid-template-rows: none;
-    grid-template-areas: "act act" "lyrics lyrics" "roll roll" "spec voice" "keys keys";
+    grid-template-areas: "act act" "roll roll" "spec voice" "keys keys";
   }
   .right-sing .screen-body {
     min-height: 190px;
@@ -2478,15 +2562,41 @@ input[type="range"]::-moz-range-thumb {
   .s-roll .screen-body {
     min-height: 280px;
   }
-  .s-lyrics .screen-body {
-    min-height: 130px;
+  /* keys about as tall as on a wide screen: at the other screens' floor they were 170 px, on keys
+     21 px wide */
+  .right-play .s-keys .screen-body,
+  .right-sing .s-keys .screen-body {
+    min-height: 120px;
   }
 }
 
 @media (max-width: 640px) {
   .right-sing {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "act" "lyrics" "keys" "voice" "roll" "spec";
+    grid-template-areas: "act" "keys" "voice" "roll" "spec";
+  }
+  /* two rows, each from edge to edge: the song's button and tune, then the video and the languages */
+  .right-sing .act-row > .menu {
+    flex-basis: 130px;
+    max-width: none;
+  }
+  .right-sing .act-row > .chip {
+    flex: 1 1 auto;
+  }
+  .right-speak .act-row > .menu {
+    flex: 1 1 110px;
+    min-width: 0;
+  }
+  .right-speak .act-row > .menu select {
+    width: 100%;
+  }
+  .right-sing .lang-pick {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+  }
+  .right-sing .lang-pick .chip,
+  .right-sing .lang-pick .menu {
+    flex: 1 1 auto;
   }
 }
 
@@ -3053,17 +3163,34 @@ html.in-browser .resize-grip {
   display: block;
 }
 
-/* ---------- the plugin's spoken lines: one chip per line, cut short if it's long */
-.say-lined {
+/* ---------- Speak in the plugin: the words, a line to a note, keep a row of their own, and the box
+   is always two lines (a window 800 px tall can't scroll) */
+.in-plugin .right-speak {
+  grid-template-rows: auto auto minmax(min-content, 236fr) auto minmax(min-content, 190fr);
+  grid-template-areas: "act act" "say say" "score score" "chart chart" "tube folds";
+}
+.in-plugin .s-say {
+  grid-area: say;
+  border: 0;
+}
+.in-plugin .s-say .screen-body {
+  min-height: 0;
+}
+.in-plugin .say {
   gap: 4px;
-  padding: 8px 14px;
 }
-/* two lines still, in a window 800 px tall that can't scroll (at 18 px Speak was 5 px too tall) */
-.say-lined textarea {
-  height: 40px;
+.in-plugin .words-field {
+  --line: 20px;
+  --pad: 5px;
+}
+.in-plugin .words-field::after {
+  height: calc(2 * var(--line) + 2 * var(--pad));
+}
+.in-plugin .words-field textarea,
+.in-plugin .words-field::after {
   font-size: 16px;
-  line-height: 20px;
 }
+/* the spoken lines: one chip per line, cut short if it's long */
 .say-lines {
   min-height: 26px;
   max-height: 26px;

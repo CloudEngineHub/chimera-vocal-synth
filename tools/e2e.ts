@@ -119,6 +119,52 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   const again = await sayBox.inputValue();
   logs.push(`[${tag}] example picked: ${JSON.stringify(picked)}, picked again: "${again}"`);
   if (picked.box !== SHELLS || picked.menu !== "" || picked.ipa !== "false" || again !== SHELLS) errors.push(`[${tag}] the Examples menu didn't put the phrase in as text and reset (${JSON.stringify(picked)}, again "${again}")`);
+  // nothing under the text box moves for an example, or for how it was read (the reading wrapped, and
+  // pushed Speak down as it was pressed); the box holds all of a longer text, up to its limit
+  const at = async (sel: string) => Math.round((await page.locator(sel).boundingBox())!.y + (await page.evaluate(() => scrollY)));
+  const hidden = () => page.locator(".words-field textarea").evaluate((t) => t.scrollHeight - t.clientHeight);
+  const spots = new Set<number>();
+  for (const v of await examples.locator("option:not([disabled])").evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value))) {
+    await examples.selectOption(v);
+    spots.add(await at(".act-primary"));
+    if (await hidden()) errors.push(`[${tag}] the text box hides part of "${v}"`);
+  }
+  const unsaid = await page.locator(".transcription").textContent();
+  await page.locator(".act-primary").click();
+  await page.waitForFunction((was) => document.querySelector(".transcription")!.textContent !== was, unsaid, { timeout: 15000 });
+  spots.add(await at(".act-primary"));
+  await page.locator(".act-primary").click();
+  logs.push(`[${tag}] Speak's button over every example: ${[...spots].join(", ")} px down`);
+  if (spots.size !== 1) errors.push(`[${tag}] Speak's button moves with the example or its reading: ${[...spots].join(", ")} px`);
+  await page.getByRole("button", { name: "Clear the words" }).click();
+  const cleared = await sayBox.inputValue();
+  await page.keyboard.press("Control+z");
+  if (cleared || !(await sayBox.inputValue())) errors.push(`[${tag}] clearing the box left "${cleared}", or undo didn't bring the words back`);
+  // Sing's box grows with a long song, then scrolls; the syllables keep two rows and follow the marked one
+  await page.getByRole("radio", { name: "Sing" }).click();
+  const lyricsBox = page.locator(".lyrics textarea");
+  const ownLyrics = await lyricsBox.inputValue();
+  const heights = () => page.evaluate(() => [".words-field", ".syllables"].map((s) => Math.round(document.querySelector(s)!.getBoundingClientRect().height)));
+  const [short_, two] = await heights();
+  await lyricsBox.fill("a line of a long song\n".repeat(4).trim());
+  const [longer, two2] = await heights();
+  if (!(longer > short_) || (await hidden())) errors.push(`[${tag}] the lyrics box didn't grow to hold four lines (${short_} → ${longer} px)`);
+  await lyricsBox.fill("a line of a long song\n".repeat(30).trim());
+  const [longest, two3] = await heights();
+  if (longest > 220 || !(await hidden())) errors.push(`[${tag}] thirty lines of lyrics aren't scrolled in the box (${longest} px)`);
+  if (two !== two2 || two !== two3) errors.push(`[${tag}] the syllables' height moves with the lyrics: ${two}, ${two2}, ${two3} px`);
+  await page.locator(".syl").nth(100).click(); // and takes the focus out of the box, so the key sings
+  await page.locator(".syllables").evaluate((e) => (e.scrollTop = 0));
+  await page.keyboard.press("d");
+  await page.waitForTimeout(300);
+  const marked = await page.evaluate(() => {
+    const box = document.querySelector(".syllables")!.getBoundingClientRect(), m = document.querySelector(".syl.next")!.getBoundingClientRect();
+    return m.top >= box.top - 1 && m.bottom <= box.bottom + 1;
+  });
+  logs.push(`[${tag}] a longer song: the lyrics box ${short_} → ${longer} → ${longest} px, syllables ${two} px, the marked one in view: ${marked}`);
+  if (!marked) errors.push(`[${tag}] the next syllable is scrolled out of sight`);
+  await lyricsBox.fill(ownLyrics);
+  await page.getByRole("radio", { name: "Speak" }).click();
   await page.locator("button.ipa", { hasText: "ʃ" }).first().click();
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${outDir}/${tag}-4-pad.png` });
@@ -149,7 +195,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   await tr(".right-speak").click();
   await page.getByRole("radio", { name: "Sing" }).click();
   await page.waitForTimeout(200);
-  const inSing = await tr(".s-lyrics").getAttribute("aria-pressed");
+  const inSing = await tr(".right-sing").getAttribute("aria-pressed");
   await page.getByRole("radio", { name: "Speak" }).click();
   await page.waitForTimeout(200);
   const speakAgain = { chip: await tr(".right-speak").getAttribute("aria-pressed"), box: await sayBox.inputValue() };
@@ -788,6 +834,6 @@ await run({ width: 1440, height: 980 }, "desktop");
 await run({ width: 390, height: 844 }, "mobile");
 await browser.close();
 console.log("console errors:", errors.length ? "\n" + errors.join("\n") : "none");
-console.log(logs.filter((l) => /load|rate|slow|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video|arrow/i.test(l)).slice(0, 52).join("\n"));
+console.log(logs.filter((l) => /load|rate|slow|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video|arrow/i.test(l)).slice(0, 60).join("\n"));
 // a run that collected errors fails, so CI and agents can't read it as a pass
 if (errors.length) process.exit(1);
