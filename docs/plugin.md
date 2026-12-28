@@ -459,7 +459,7 @@ Each note says the next line, as a note in Sing sings the next syllable. A line 
 line breaks, and punctuation inside one makes phrases with pauses, as on the website.
 
 - **Lines are planned on the main thread** at `initialize` and when the text, IPA toggle, English voice,
-  rate or body changes. The CHIMERA voice and IPA use `plan_phrases`. The California voice returns
+  rate or body changes. The default voice and IPA use `plan_phrases`. The California voice returns
   the pronunciation and score from `california::read`. Both use `default_f0(body)`. Switching
   voices keeps the line cursor. Older projects open on CHIMERA. The audio thread gets a
   `Vec<Vec<Gesture>>` through `Pending` and hands the old one back through a `retired` slot.

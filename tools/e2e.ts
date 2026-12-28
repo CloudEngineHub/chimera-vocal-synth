@@ -698,6 +698,12 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
   if (saved.lang !== "fi" || saved.lyrics !== "Tässä on minun lauluni.") errors.push("[speech] listening changed the saved song");
   if (await box.getAttribute("lang") !== "en" || await voice.inputValue() !== "california")
     errors.push("[speech] the listening link missed California English");
+  // leaving Speak ends the link's English, with no language picked
+  await radio("Sing").click();
+  await radio("Speak").click();
+  if (await box.getAttribute("lang") !== "fi" || await voice.inputValue() !== "default")
+    errors.push("[speech] the listening link kept English after leaving Speak");
+  await page.goto(link.href, { waitUntil: "networkidle" });
   await box.fill("My bag is in the van.");
   const speak = page.getByRole("button", { name: "Speak", exact: true });
   for (const dialect of ["california", "default"]) {
@@ -709,7 +715,20 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
       errors.push(`[speech] ${dialect} read bag and van as ${ipa}`);
     await speak.waitFor();
   }
+  // an accent on the voice chosen, which Sing keeps
+  const shown = () => voice.locator("option:checked").textContent();
+  await voice.selectOption("female1");
   await voice.selectOption("california");
+  if (await shown() !== "California · Female 1") errors.push(`[speech] California on Female 1 reads ${await shown()}`);
+  // text with Mandarin in it has another reader
+  await box.fill("Say 你好 to them.");
+  if (await voice.inputValue() !== "female1") errors.push("[speech] the Voice menu says California for Mandarin text");
+  await box.fill("My bag is in the van.");
+  if (await voice.inputValue() !== "california") errors.push("[speech] plain English text lost California");
+  await radio("Sing").click();
+  if (await voice.inputValue() !== "female1") errors.push("[speech] picking California changed Sing's voice");
+  await radio("Speak").click();
+  await page.goto(link.href, { waitUntil: "networkidle" });
   await page.locator(".right-speak").getByRole("button", { name: "Turkish" }).click();
   const offered = () => voice.locator("option[value=california]").evaluate((o: HTMLOptionElement) => !o.disabled);
   if (await voice.inputValue() !== "default" || await offered()) errors.push("[speech] the Voice menu offers California for Turkish");

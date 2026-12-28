@@ -23,8 +23,8 @@ import { BodyPad } from "./components/BodyPad.tsx";
 import { ResizeGrip } from "./components/ResizeGrip.tsx";
 import { presetOf, PRESETS } from "./body.ts";
 import { useSing } from "./singing.ts";
-import { useSpeech } from "./speech.ts";
-import { chooseBody, chooseVoice, CALIFORNIA_NOTE, CUSTOM_NOTE, DEFAULT_NOTE, VOICE_PRESETS, voiceChoiceOf, voiceGroupOf, type VoiceChoice } from "./voices.ts";
+import { readAsEnglish, useSpeech } from "./speech.ts";
+import { chooseBody, pickVoice, voiceChoiceOf, voiceGroupOf, voiceMenu } from "./voices.ts";
 
 // three.js only loads when the 3D view is first shown
 const AnatomyView3D = lazy(() => import("./components/AnatomyView3D.tsx").then((m) => ({ default: m.AnatomyView3D })));
@@ -161,12 +161,7 @@ function BodyControl() {
   );
 }
 
-/**
- * The voice presets (#184): a body and its tone in one choice (its tooltip says what the choice
- * is made of). It lists every voice, whichever chip is lit: listing only the lit chip's hid most of
- * them. Changed by hand (a tone control, the body), it says Custom. California reads English text
- * on Speak and nothing else, so elsewhere it is greyed out and the menu shows the voice that sounds.
- */
+/** The voices (#184) and Speak's accent, in one menu: what it lists and says is `voiceMenu`'s. */
 function VoiceMenu() {
   const body = useStore((s) => s.body);
   const register = useStore((s) => s.register);
@@ -174,19 +169,11 @@ function VoiceMenu() {
   const vibrato = useSing((s) => s.vibrato);
   const songLang = useSing((s) => s.lang);
   const speak = useStore((s) => s.mode === "speak");
-  const { ipa, california, openInEnglish } = useSpeech();
-  const readsEnglish = speak && !ipa && (openInEnglish || songLang === "en");
-  const now = california && readsEnglish ? "california" : inPlugin ? "default" : voiceChoiceOf(body, register, source, vibrato);
-  const options: { value: VoiceChoice | "california" | "custom"; label: string; disabled?: boolean }[] = [
-    { value: "default", label: "Default voice" },
-    ...(inPlugin ? [] : VOICE_PRESETS.map((p) => ({ value: p.id, label: p.label }))),
-    { value: "california", label: readsEnglish ? "California" : speak ? "California (English only)" : "California (Speak only)", disabled: !readsEnglish },
-  ];
-  if (now === null) options.push({ value: "custom", label: "Custom", disabled: true });
-  const note = now === null ? CUSTOM_NOTE : now === "california" ? CALIFORNIA_NOTE : now === "default" ? DEFAULT_NOTE : VOICE_PRESETS.find((p) => p.id === now)!.note;
-  return (
-    <Menu label="Voice" title={note} value={now ?? "custom"} options={options} onChange={(v) => v !== "custom" && chooseVoice(v)} />
-  );
+  const { text, ipa, california, openInEnglish } = useSpeech();
+  const offered = speak && readAsEnglish(text, openInEnglish ? "en" : songLang, ipa);
+  const choice = inPlugin ? "default" : voiceChoiceOf(body, register, source, vibrato);
+  const { value, options, note } = voiceMenu({ choice, california, offered, speak });
+  return <Menu label="Voice" title={note} value={value} options={options} onChange={(v) => pickVoice(v, offered)} />;
 }
 
 /** The tall left screen: the face (or the creature) with its overlays. No title: it shows itself. */

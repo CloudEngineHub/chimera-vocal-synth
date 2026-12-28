@@ -1125,10 +1125,10 @@ body {
   padding-bottom: 0;
 }
 
-/* wide enough for every voice's name: a select is as wide as its longest option, which is longer
+/* wide enough for every name ("California · Female 1"): a select is as wide as its longest option, which is longer
    where California is greyed out, so the header would move between tabs */
 .left .body-control .menu select {
-  width: 13em;
+  width: 15em;
 }
 
 .body-pad {
@@ -1374,6 +1374,7 @@ button.primary.large {
 }
 
 .act-call {
+  min-width: 0;
   min-height: 40px;
   padding: 8px 14px 8px 11px;
   gap: 8px;
@@ -1405,6 +1406,9 @@ button.primary.large {
 
 /* what sits beside the main button is one height */
 .act-row .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 36px;
 }
 
@@ -2058,22 +2062,20 @@ input[type="range"]::-moz-range-thumb {
 .s-score { grid-area: score; }
 .s-chart { grid-area: chart; }
 
-/* the screen is the text box: its frame is the field's, and lights with the focus. The words have
-   all of it until there is a transcription, which takes its line from them, not from the screens
-   below (they would move at every Speak) */
+/* the screen is the text box: its frame is the field's, and lights with the focus. Two lines of
+   words, and one kept for the transcription, so the screens below don't move at every Speak */
 .say {
   padding: 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-height: 90px;
-  box-sizing: border-box;
   overflow: hidden;
 }
 
 .say textarea {
-  flex: 1 1 0;
-  min-height: 24px;
+  flex: none;
+  height: 48px;
+  min-height: 0;
   resize: none;
   padding: 0;
   border: 0;
@@ -2387,10 +2389,6 @@ input[type="range"]::-moz-range-thumb {
   .right-sing {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "act" "lyrics" "keys" "voice" "roll" "spec";
-  }
-  /* 16 px: iOS zooms the page into any smaller field it focuses */
-  .lyrics textarea {
-    font-size: 16px;
   }
 }
 
@@ -2960,6 +2958,13 @@ html.in-browser .resize-grip {
 /* ---------- the plugin's spoken lines: one chip per line, cut short if it's long */
 .say-lined {
   gap: 4px;
+  padding: 8px 14px;
+}
+/* two lines still, in a window 800 px tall that can't scroll (at 18 px Speak was 5 px too tall) */
+.say-lined textarea {
+  height: 40px;
+  font-size: 16px;
+  line-height: 20px;
 }
 .say-lines {
   min-height: 26px;

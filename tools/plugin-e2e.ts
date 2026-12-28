@@ -421,9 +421,17 @@ try {
     return plan.gestures.some((g: { targets: { contact?: number } }) => (g.targets.contact ?? 0) > 0);
   });
   check("a new plugin project starts on CHIMERA", (await voice.inputValue()) === "default" && !(await hasContact()));
+  const tone = await params();
   await voice.selectOption("california");
   await until("California replans the voice in Rust", async () => (await state()).settings.speech.california && await hasContact());
   check("the voice switch keeps the next line", (await nextLine()) === place);
+  await voice.selectOption("default");
+  await until("the default voice takes it off again", async () => !(await state()).settings.speech.california && !(await hasContact()));
+  await voice.selectOption("california");
+  await until("and back on", async () => (await state()).settings.speech.california && await hasContact());
+  const toneNow = await params();
+  const moved = Object.keys(tone).filter((k) => toneNow[k] !== tone[k]).map((k) => `${k} ${tone[k]} -> ${toneNow[k]}`);
+  check("the Voice menu writes no host parameter", moved.length === 0, { moved, sent: await page.evaluate(() => (window as never as { __sent: string[] }).__sent.slice(-8)) });
   await page.getByRole("button", { name: "Text is IPA" }).click();
   await page.getByRole("textbox", { name: "IPA to speak" }).fill("ˈhɛloʊ");
   check("IPA is not offered California", (await voice.inputValue()) === "default" && (await voice.locator("option[value=california]").isDisabled()));
@@ -447,6 +455,7 @@ try {
     (await voice.inputValue()) === "california" && await hasContact());
   await page.getByRole("radio", { name: new RegExp(`^${modeBefore}$`, "i") }).click();
   await until("and out of Speak again", async () => (await state()).settings.mode === modeBefore);
+  check("the Voice menu is Speak's alone", (await voice.count()) === 0);
 
   // ---- Beatbox: the pattern follows the host, and notes are pads or a hum
   const jawBeforeBeatbox = (await params()).jaw;
