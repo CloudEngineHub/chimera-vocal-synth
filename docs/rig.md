@@ -247,7 +247,7 @@ own colours and the vocal tract faint inside. Try the **muscle chart** look in t
 ```ts
 import { Muscles, MuscleView } from "./src/rig/muscles.ts"; // after initChimera, as the head
 const head = wearHead(rig, model);                         // no RigView: the skin isn't drawn as a grid
-const muscles = new Muscles(rig, head);                    // under a second; leaves the rig at its neutral pose
+const muscles = new Muscles(rig, head);                    // about a second; leaves the rig at its neutral pose
 const view = new MuscleView(muscles);                      // it sets how the head is drawn
 scene.add(view.group, head.mount);                         // under the same parent
 
@@ -277,21 +277,26 @@ Render it without bloom: its tendons' highlights would glow.
   it names (rays from a limb's bones only meet that limb's skin: a triceps cast onto the chest
   tore when the arm rose). Each point keeps its skin triangle, barycentric weights and a height:
   the belly raised, its edges tucked under so neighbours show a groove, tendons thin and flat.
+  The head's charts were laid out on the male voice's head; the female's and the child's are as
+  big but sit lower on the neck, so those charts move with the head (by where its eye is).
 - **Moving:** the points follow the skin itself: the rig skinned, the face's jaw, cheeks and lips
   on top (`RigHead.face`), each point on its triangle's Phong-tessellated surface (the low-poly
-  facets don't show) and lifted along the normal. The skin is drawn too, pushed in 0.4 cm, as the
-  deep muscle under the named ones. Lights are fixed to the camera, so the chart stays lit as you
-  orbit. The head's look is `CHART_HEAD` in `muscles.ts`.
-- **Cost:** built in 0.7 s (1.6 s cold) in Chromium here; a pose (50,000 points) takes 2.4 ms.
+  facets don't show) and lifted along the normal. The view poses them again when the rig moves
+  or the face does (the articulation, or the cheeks' puff, which springs on by itself). The skin
+  is drawn too, pushed in 0.4 cm, as the deep muscle under the named ones. Lights are fixed to the
+  camera, so the chart stays lit as you orbit. The head's look is `CHART_HEAD` in `muscles.ts`.
+- **Cost:** built in 0.7 s (1.6 s cold) in Chromium here, for each chart on the stage (when its
+  look is chosen, or the stage loads); a pose (50,000 points) takes 2.4 ms.
 - **Not yet:** the muscles stretch as the skin does, so they strain where it does (the front of
   the armpit with the arms forward, the crotch in the splits); no muscle bulges as it contracts;
   the hand's fingers and the sole aren't covered; the head's grid isn't quite mirror-symmetric,
   so the face's muscles are a few mm off mirrored.
 
 `bun test tests/rig.test.ts` poses every preset and checks no muscle edge stretches more than
-2.5 times what the skin under it does, every point stays within 2 cm of its skin, the two sides
-mirror at neutral, a parent's transform moves it all once, and the face's muscles move with the
-jaw while the crown's don't.
+2.5 times as much as the skin under it does, every point stays within 2 cm of its skin, the two
+sides mirror at neutral, a parent's transform moves it all once, every voice gets every muscle
+with the face's moving with the jaw while the crown's don't, and the cheeks' puff moves the face's
+muscles.
 
 ## Provenance
 

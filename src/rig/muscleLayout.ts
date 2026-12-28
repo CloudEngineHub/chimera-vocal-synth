@@ -55,11 +55,8 @@ export interface Charts {
   leg(side: Side): Chart;
   front(y: number, z: number, regions?: readonly Region[]): number;
   back(y: number, z: number, regions?: readonly Region[]): number;
+  /** a point of the head (its own coordinates) in the head's charts' frame */
   hp(X: number, Y: number, Z: number): THREE.Vector3;
-  toAxial(p: THREE.Vector3, side: Side): [number, number];
-  k: number;
-  J(name: string): THREE.Vector3;
-  capY: number;
 }
 
 type Tendon = NonNullable<Patch["tendon"]>;

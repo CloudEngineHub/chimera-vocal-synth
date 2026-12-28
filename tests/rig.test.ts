@@ -5,9 +5,10 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
-import { initEngine } from "./harness.ts";
+import { initEngine, WasmVoice } from "./harness.ts";
 import type { Rig as RigT } from "../src/rig/rig.ts";
 import type { Pose } from "../src/rig/pose.ts";
+import type { TelemetryMessage } from "../src/worklet/protocol.ts";
 import { arm, leg, neutral, pose, PRESETS, RANGE, serializePose } from "../src/rig/pose.ts";
 import { aimNeck } from "../src/rig/aimNeck.ts";
 
@@ -676,8 +677,8 @@ describe("the nerve x-ray", () => {
 });
 
 describe("the muscle chart", () => {
-  const build = () => {
-    const rig = loadRig(), head = M.head.wearHead(rig, new M.VoiceModel(M.BODIES.male, 48000));
+  const build = (voice: keyof typeof M.BODIES = "male") => {
+    const rig = loadRig(), head = M.head.wearHead(rig, new M.VoiceModel(M.BODIES[voice], 48000));
     return { rig, head, muscles: new M.muscles.Muscles(rig, head) };
   };
   const pt = (P: ArrayLike<number>, i: number) => new THREE.Vector3(P[3 * i], P[3 * i + 1], P[3 * i + 2]);
@@ -775,30 +776,68 @@ describe("the muscle chart", () => {
     expect(alone.points.every(Number.isFinite)).toBe(true);
   });
 
-  test("the face's muscles move with the jaw, the crown's don't", () => {
+  /** how far each point of a patch moved between two posings (the most) */
+  const movedBy = (muscles: InstanceType<typeof M.muscles.Muscles>, a: Float32Array, b: Float32Array, name: string) => {
+    const p = muscles.patches.find((q) => q.name === name)!;
+    let m = 0;
+    for (let i = p.at; i < p.at + (p.nu + 1) * (p.nv + 1); i++) m = Math.max(m, pt(a, i).distanceTo(pt(b, i)));
+    return m;
+  };
+
+  // Every voice: the head's charts were laid out on the male's head, and the female's and the
+  // child's sit lower on the neck (a forehead ray laid out for the male's missed the child's head,
+  // and building threw).
+  test("every voice's head wears the whole chart, and its face's muscles move with the jaw, the crown's don't", () => {
+    const parts = (m: InstanceType<typeof M.muscles.Muscles>) => m.patches.map((p) => p.name).sort();
+    let male: string[] | null = null;
+    for (const voice of Object.keys(M.BODIES) as (keyof typeof M.BODIES)[]) {
+      const { rig, muscles } = build(voice), view = new M.muscles.MuscleView(muscles), camera = new THREE.PerspectiveCamera();
+      male ??= parts(muscles);
+      expect(parts(muscles)).toEqual(male);
+      rig.pose(M.pose.neutral());
+      const at = (artic: typeof M.REST_ARTIC) => {
+        view.update(camera, artic, null, 0, 900);
+        expect(view.faceMoved).toBe(true);
+        view.pose();
+        expect(view.faceMoved).toBe(false);
+        return muscles.P.slice();
+      };
+      const shut = at(M.REST_ARTIC), open = at({ ...M.REST_ARTIC, jaw: 1.8, lipAp: 1.8 });
+      expect(shut.every(Number.isFinite)).toBe(true);
+      const moved = (name: string) => movedBy(muscles, shut, open, name);
+      const bad = [moved("mentalis.R") > 0.5, moved("masseter.R") > 0.3, moved("galea aponeurotica.R") < 0.01, moved("occipitalis.R") < 0.01];
+      expect([voice, ...bad]).toEqual([voice, true, true, true, true]);
+      // and the same mouth again isn't a move
+      view.update(camera, { ...M.REST_ARTIC, jaw: 1.8, lipAp: 1.8 }, null, 0, 900);
+      expect(view.faceMoved).toBe(false);
+    }
+  });
+
+  test("the face's muscles move as the cheeks puff, the mouth's shape unchanged", async () => {
     const { rig, head, muscles } = build(), view = new M.muscles.MuscleView(muscles), camera = new THREE.PerspectiveCamera();
     rig.pose(M.pose.neutral());
-    const at = (artic: typeof M.REST_ARTIC) => {
-      view.update(camera, artic, null, 0, 900);
-      expect(view.faceMoved).toBe(true);
-      view.pose();
-      expect(view.faceMoved).toBe(false);
-      return muscles.P.slice();
-    };
-    const shut = at(M.REST_ARTIC), open = at({ ...M.REST_ARTIC, jaw: 1.8, lipAp: 1.8 });
-    const moved = (name: string) => {
-      const p = muscles.patches.find((q) => q.name === name)!;
-      let m = 0;
-      for (let i = p.at; i < p.at + (p.nu + 1) * (p.nv + 1); i++) m = Math.max(m, pt(shut, i).distanceTo(pt(open, i)));
-      return m;
-    };
-    expect(moved("mentalis.R")).toBeGreaterThan(0.5);
-    expect(moved("masseter.R")).toBeGreaterThan(0.3);
-    expect(moved("galea aponeurotica.R")).toBeLessThan(0.01);
-    expect(moved("occipitalis.R")).toBeLessThan(0.01);
-    // and the same mouth again isn't a move
-    view.update(camera, { ...M.REST_ARTIC, jaw: 1.8, lipAp: 1.8 }, null, 0, 900);
-    expect(view.faceMoved).toBe(false);
-    void head;
+    view.update(camera, M.REST_ARTIC, null, 0, 900);
+    view.pose();
+    const rest = muscles.P.slice();
+    // "apa" from the real engine: the cheeks puff with the air held behind the shut lips (the view
+    // is given the rest articulation throughout, so only the puff moves the face)
+    const { planUtterance } = await import("../src/wasm/engine.ts");
+    const { decodeTelemetry, telemetryLength, TELE_HEADER, TELE_LABELS } = await import("../src/worklet/telemetry.ts");
+    const voice = new WasmVoice(48000), body = { female: 0, child: 0 };
+    const { x, h } = voice as unknown as { x: { memory: WebAssembly.Memory; engine_telemetry: (h: number) => number; engine_tele_labels: (h: number) => number }; h: number };
+    const plan = planUtterance([{ ipa: "a", dur: 0.3 }, { ipa: "p", dur: 0.25 }, { ipa: "a", dur: 0.3 }], { body, t0: 0.05, rate: 1, f0: 110, intonation: "flat" });
+    voice.schedule(plan.gestures, 0, true);
+    let most = 0, cheek = 0;
+    for (let i = 0; i < 48000 * plan.end; i += 480) {
+      voice.render(480);
+      const p = x.engine_telemetry(h), mem = x.memory.buffer;
+      const { t, nPh, nOr } = decodeTelemetry(new Float64Array(mem, p, telemetryLength(new Float64Array(mem, p, TELE_HEADER))), new Uint8Array(mem, x.engine_tele_labels(h), TELE_LABELS));
+      const tele: TelemetryMessage = { type: "telemetry", t, load: 0, body, nPh, nOr, beatStep: -1 };
+      view.update(camera, M.REST_ARTIC, tele, 0.01, 900);
+      if (view.faceMoved) view.pose();
+      if (head.head.face.puff > most) (most = head.head.face.puff), (cheek = movedBy(muscles, rest, muscles.P, "zygomaticus major.R"));
+    }
+    expect(most).toBeGreaterThan(0.5);
+    expect(cheek).toBeGreaterThan(0.2);
   });
 });

@@ -64,6 +64,9 @@ export const EDGE = -0.3;
 export const DEEP = 0.4;
 /** how far the Phong surface leans from the flat triangle towards its curved one (0 flat, 1 full) */
 const PHONG = 0.75;
+/** the eye's centre in the head's own coordinates, and where it is on the male voice's head at neutral (body cm): the head's charts were laid out there */
+const EYE: [number, number, number] = [6.15, 15.35, 3.15];
+const LAID_OUT_EYE = new THREE.Vector3(12.2705, 83.5605, 0);
 
 /** the muscle grid points' bindings and their places now */
 export class Muscles {
@@ -87,7 +90,6 @@ export class Muscles {
   /** seconds the build took */
   readonly buildTime: number;
 
-  private readonly regionOf: Region[] = [];
   private readonly tris: Uint32Array;
   /** each triangle's bounding sphere, for quick rejects */
   private readonly sphere: Float32Array;
@@ -126,7 +128,6 @@ export class Muscles {
         for (const i of [a, b, c]) for (let j = 0; j < rig.INF; j++) w.set(group[rig.skinIndex[rig.INF * i + j]], (w.get(group[rig.skinIndex[rig.INF * i + j]]) ?? 0) + rig.skinWeight[rig.INF * i + j]);
         region = [...w].reduce((x, y) => (y[1] > x[1] ? y : x))[0];
       }
-      this.regionOf.push(region);
       if (!this.byRegion.has(region)) this.byRegion.set(region, []);
       this.byRegion.get(region)!.push(t);
       const cx = (S[3 * a] + S[3 * b] + S[3 * c]) / 3, cy = (S[3 * a + 1] + S[3 * b + 1] + S[3 * c + 1]) / 3, cz = (S[3 * a + 2] + S[3 * b + 2] + S[3 * c + 2]) / 3;
@@ -325,16 +326,18 @@ export class Muscles {
         },
       };
     };
-    // the head's own points, to body cm (neutral), and where a body point is in the axial chart
+    // the head's own points, to body cm (neutral)
     const M = head.mount.matrix.clone(), k = head.model.tract.scale, B = bodyPoint(head.model);
-    const hp = (X: number, Yt: number, Z: number) => {
+    const headPoint = (X: number, Yt: number, Z: number) => {
       const b = B(X, Yt);
       return v(b.x, b.y, Z * k).applyMatrix4(M);
     };
-    const toAxial = (p: V3, side: Side): [number, number] => {
-      const yy = Math.min(p.y, capY);
-      return [p.y, Math.atan2(side * p.z, p.x - mid.x(yy)) / RAD];
-    };
+    // The head's charts were laid out on the male voice's head. The other voices' heads are as big
+    // in body cm but sit lower on the neck (the female's 1.6 cm, the child's 2.6) and a little
+    // further back, so those charts move with the head: by where its eye is against the male's.
+    const shift = headPoint(...EYE).sub(LAID_OUT_EYE).setZ(0);
+    /** a point of the head (its own coordinates) in its charts' frame: as if on the male head */
+    const hp = (X: number, Yt: number, Z: number) => headPoint(X, Yt, Z).sub(shift);
     /** the crown's chart: angles from straight up, a forward (negative: back) and b out to the side, from the head's middle */
     const headO = v(mid.x(capY), capY - 3, 0);
     const crown = (side: Side): Chart => ({
@@ -346,13 +349,16 @@ export class Muscles {
     const face = (side: Side): Chart => ({
       sa: 1,
       sb: 1,
-      ray: (z, y) => ({ o: v(mid.x(Math.min(y, capY)) - 3, y, side * z), d: v(1, 0, 0) }),
+      ray: (z, y) => {
+        const yy = y + shift.y;
+        return { o: v(mid.x(Math.min(yy, capY)) - 3, yy, side * z), d: v(1, 0, 0) };
+      },
     });
     /** the head's and neck's side: x (forward) and y, rays straight out to the side from the middle */
     const flank = (side: Side): Chart => ({
       sa: 1,
       sb: 1,
-      ray: (x, y) => ({ o: v(x, y, 0), d: v(0, 0, side) }),
+      ray: (x, y) => ({ o: v(x + shift.x, y + shift.y, 0), d: v(0, 0, side) }),
     });
     /** where a chart's ray lands on these regions' skin (or null) */
     const land = (chart: Chart, a: number, b: number, regions: readonly Region[]) => {
@@ -380,7 +386,7 @@ export class Muscles {
     };
     const front = (y: number, z: number, regions: readonly Region[] = ["trunk", "head"]) => across(false, y, z, regions);
     const back = (y: number, z: number, regions: readonly Region[] = ["trunk", "head"]) => across(true, y, z, regions);
-    return { axial, hip: (side: Side) => axial(side, true), crown, face, flank, land, crownOf, arm: (side: Side) => limb("arm", side), leg: (side: Side) => limb("leg", side), hp, toAxial, front, back, k, J, capY };
+    return { axial, hip: (side: Side) => axial(side, true), crown, face, flank, land, crownOf, arm: (side: Side) => limb("arm", side), leg: (side: Side) => limb("leg", side), hp, front, back };
   }
 
   // ------------------------------------------------------------------ building
@@ -789,7 +795,8 @@ export class MuscleView {
   update(camera: THREE.PerspectiveCamera, artic: HumanArtic, tele: TelemetryMessage | null, dt: number, _height: number): void {
     this.group.updateWorldMatrix(true, false);
     this.head.update(camera, artic, tele, dt);
-    const key = JSON.stringify(artic);
+    // the face's skin follows the articulation and the cheeks' puff (which springs on by itself)
+    const key = JSON.stringify(artic) + " " + this.head.head.face.puff;
     if (key !== this.lastArtic) this.faceMoved = true;
     this.lastArtic = key;
   }
