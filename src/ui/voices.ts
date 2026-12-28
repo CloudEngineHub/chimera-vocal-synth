@@ -94,9 +94,9 @@ export const VOICE_PRESETS: readonly VoicePreset[] = [
 export type VoiceChoice = "default" | (typeof VOICE_PRESETS)[number]["id"];
 
 /** What the menu's tooltip says of each choice, and of a voice changed by hand (Custom). */
-export const DEFAULT_NOTE = "The app's own tone, on the body chosen";
-export const CUSTOM_NOTE = "Changed by hand · pick a voice to start again";
-export const CALIFORNIA_NOTE = "American accent";
+const DEFAULT_NOTE = "The app's own tone, on the body chosen";
+const CUSTOM_NOTE = "Changed by hand · pick a voice to start again";
+const CALIFORNIA_NOTE = "American accent";
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 const sameTone = (s: PresetTone, t: PresetTone) => TONE_KEYS.every((k) => near(s[k], t[k]));
@@ -167,7 +167,8 @@ export function voiceMenu(o: { choice: VoiceChoice | null; california: boolean; 
   const accent = o.california && o.offered;
   const preset = VOICE_PRESETS.find((p) => p.id === o.choice);
   const worn = o.choice === null ? "Custom" : preset?.label;
-  const note = o.choice === null ? CUSTOM_NOTE : preset?.note ?? DEFAULT_NOTE;
+  // the plugin's tone is the host's: its menu says nothing of it
+  const note = inPlugin ? "" : o.choice === null ? CUSTOM_NOTE : preset?.note ?? DEFAULT_NOTE;
   const options: { value: VoiceItem; label: string; disabled?: boolean }[] = [
     { value: "default", label: "Default voice" },
     ...(inPlugin ? [] : VOICE_PRESETS.map((p) => ({ value: p.id, label: p.label }))),
@@ -175,7 +176,7 @@ export function voiceMenu(o: { choice: VoiceChoice | null; california: boolean; 
   ];
   // with the accent on it is a way back to the same voice without it
   if (o.choice === null) options.push({ value: "custom", label: "Custom", disabled: !accent });
-  return { value: accent ? "california" : o.choice ?? "custom", options, note: accent ? `${CALIFORNIA_NOTE} · ${note}` : note };
+  return { value: accent ? "california" : o.choice ?? "custom", options, note: [accent && CALIFORNIA_NOTE, note].filter(Boolean).join(" · ") };
 }
 
 /**

@@ -717,12 +717,13 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
   }
   // an accent on the voice chosen, which Sing keeps
   const shown = () => voice.locator("option:checked").textContent();
+  const offered = () => voice.locator("option[value=california]").evaluate((o: HTMLOptionElement) => !o.disabled);
   await voice.selectOption("female1");
   await voice.selectOption("california");
   if (await shown() !== "California · Female 1") errors.push(`[speech] California on Female 1 reads ${await shown()}`);
   // text with Mandarin in it has another reader
   await box.fill("Say 你好 to them.");
-  if (await voice.inputValue() !== "female1") errors.push("[speech] the Voice menu says California for Mandarin text");
+  if (await voice.inputValue() !== "female1" || await offered()) errors.push("[speech] the Voice menu says California for Mandarin text");
   await box.fill("My bag is in the van.");
   if (await voice.inputValue() !== "california") errors.push("[speech] plain English text lost California");
   await radio("Sing").click();
@@ -730,7 +731,6 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
   await radio("Speak").click();
   await page.goto(link.href, { waitUntil: "networkidle" });
   await page.locator(".right-speak").getByRole("button", { name: "Turkish" }).click();
-  const offered = () => voice.locator("option[value=california]").evaluate((o: HTMLOptionElement) => !o.disabled);
   if (await voice.inputValue() !== "default" || await offered()) errors.push("[speech] the Voice menu offers California for Turkish");
   await radio("Sing").click();
   await radio("Speak").click();

@@ -1117,9 +1117,12 @@ body {
 
 /* one height for everything you press in the head's header */
 .left .body-control .segmented button,
-.left .body-control .menu select {
+.left .body-control .menu {
   box-sizing: border-box;
   height: 30px;
+}
+.left .body-control .segmented button,
+.left .body-control .menu select {
   min-height: 0;
   padding-top: 0;
   padding-bottom: 0;
@@ -1632,7 +1635,8 @@ button.primary.large {
 }
 
 .screen-tools .toggle input:checked + span::before {
-  border-color: var(--blue);
+  /* the border fills it too: forced colours drop the background and the glow */
+  border: 4px solid var(--blue);
   background: var(--blue);
   box-shadow: 0 0 4px var(--blue);
 }
@@ -1995,7 +1999,7 @@ input[type="range"]::-moz-range-thumb {
   .left .body-control .menu select {
     width: 100%;
   }
-  .left .body-control .menu select,
+  .left .body-control .menu,
   .left .body-control .segmented button {
     height: 36px;
   }

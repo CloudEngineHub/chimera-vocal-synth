@@ -254,7 +254,7 @@ export function SpeakRight() {
         <div className="act-slider">
           <Slider label="Rate" value={rate} min={0.5} max={1.8} onChange={setRate} format={(v) => `${v.toFixed(2)}×`} />
         </div>
-        {/* the plugin reads Latin script as English (other scripts by their own front ends) */}
+        {/* the plugin reads all text as English */}
         {inPlugin ? (
           ipaChip
         ) : (

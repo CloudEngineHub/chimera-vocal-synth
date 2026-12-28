@@ -421,6 +421,8 @@ try {
     return plan.gestures.some((g: { targets: { contact?: number } }) => (g.targets.contact ?? 0) > 0);
   });
   check("a new plugin project starts on CHIMERA", (await voice.inputValue()) === "default" && !(await hasContact()));
+  const listed = await voice.locator("option").evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value));
+  check("the menu has the two readings, and no preset the bridge can't carry", JSON.stringify(listed) === '["default","california"]', listed);
   const tone = await params();
   await voice.selectOption("california");
   await until("California replans the voice in Rust", async () => (await state()).settings.speech.california && await hasContact());
@@ -439,6 +441,9 @@ try {
   await page.getByRole("button", { name: "Text is IPA" }).click();
   await until("back to text", async () => (await state()).settings.speech.ipa === false);
   await until("the text voice survives an IPA detour", async () => (await voice.inputValue()) === "california");
+  // Rust reads any text as English, so the accent stays on (the website gives this to another reader)
+  await say.fill("Say 你好 to them.");
+  await until("text with Han in it keeps California, as Rust reads it", async () => (await state()).settings.speech.text.includes("你好") && (await hasContact()) && (await voice.inputValue()) === "california");
   await say.fill("Saved with the project.");
   await until("the text is in the project's state", async () => (await state()).settings.speech.text === "Saved with the project.");
   // restored projects bring their text
