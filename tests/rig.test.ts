@@ -804,6 +804,10 @@ describe("the muscle chart", () => {
       };
       const shut = at(M.REST_ARTIC), open = at({ ...M.REST_ARTIC, jaw: 1.8, lipAp: 1.8 });
       expect(shut.every(Number.isFinite)).toBe(true);
+      // every point has a normal to light it by (where a few points of a grid landed together, the skin's)
+      let unit = 0;
+      for (let i = 0; i < muscles.n; i++) if (Math.abs(Math.hypot(muscles.N[3 * i], muscles.N[3 * i + 1], muscles.N[3 * i + 2]) - 1) < 1e-3) unit++;
+      expect([voice, muscles.n - unit]).toEqual([voice, 0]);
       const moved = (name: string) => movedBy(muscles, shut, open, name);
       const bad = [moved("mentalis.R") > 0.5, moved("masseter.R") > 0.3, moved("galea aponeurotica.R") < 0.01, moved("occipitalis.R") < 0.01];
       expect([voice, ...bad]).toEqual([voice, true, true, true, true]);

@@ -293,7 +293,8 @@ class Figure {
       this.view.update();
     }
     this.rigMoved = false;
-    // Both looks update the mounted head: NerveView.update calls RigHead.update itself.
+    // Every look updates the mounted head: NerveView.update and MuscleView.update call
+    // RigHead.update themselves.
     // Use the stage projection, since the head's private camera has a different FOV.
     const { head, model } = this.head;
     const frame = model.frame(artic);

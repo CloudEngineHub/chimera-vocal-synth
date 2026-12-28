@@ -548,11 +548,17 @@ export class Muscles {
       ny /= l;
       nz /= l;
       const h = H[p];
+      // the skin's normal, kept where the grid's own is degenerate (below)
+      this.N[3 * p] = nx;
+      this.N[3 * p + 1] = ny;
+      this.N[3 * p + 2] = nz;
       P[3 * p] = qx - PHONG * (w0 * da * NV[a] + w1 * db * NV[b] + w2 * dc * NV[c]) + h * nx;
       P[3 * p + 1] = qy - PHONG * (w0 * da * NV[a + 1] + w1 * db * NV[b + 1] + w2 * dc * NV[c + 1]) + h * ny;
       P[3 * p + 2] = qz - PHONG * (w0 * da * NV[a + 2] + w1 * db * NV[b + 2] + w2 * dc * NV[c + 2]) + h * nz;
     }
-    // each point's normal: the grid's own, across its neighbours
+    // each point's normal: the grid's own, across its neighbours; the skin's where the grid has
+    // none there (a ray that missed its region is filled in from the nearest skin, and a few such
+    // points land together: the top of the adductor longus, at the groin)
     const N = this.N;
     for (const pt of this.patches) {
       const W = pt.nv + 1, sg = pt.flip ? -1 : 1;
@@ -563,15 +569,13 @@ export class Muscles {
           const ux = P[3 * (i1 + j)] - P[3 * (i0 + j)], uy = P[3 * (i1 + j) + 1] - P[3 * (i0 + j) + 1], uz = P[3 * (i1 + j) + 2] - P[3 * (i0 + j) + 2];
           const r = pt.at + i * W;
           const vx = P[3 * (r + j1)] - P[3 * (r + j0)], vy = P[3 * (r + j1) + 1] - P[3 * (r + j0) + 1], vz = P[3 * (r + j1) + 2] - P[3 * (r + j0) + 2];
-          let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-          const l = (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1) * sg;
-          nx /= l;
-          ny /= l;
-          nz /= l;
+          const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+          if (!(l > 1e-6)) continue;
           const q = 3 * (r + j);
-          N[q] = nx;
-          N[q + 1] = ny;
-          N[q + 2] = nz;
+          N[q] = nx / (l * sg);
+          N[q + 1] = ny / (l * sg);
+          N[q + 2] = nz / (l * sg);
         }
       }
     }
