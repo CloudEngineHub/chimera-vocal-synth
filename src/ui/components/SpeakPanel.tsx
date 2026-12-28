@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { skippedLines } from "../skipped.ts";
 import { useStore } from "../store.ts";
 import { useSing } from "../singing.ts";
@@ -9,6 +9,7 @@ import { Menu, Slider } from "./Controls.tsx";
 import { Chip, Screen } from "./Screen.tsx";
 import { LangPick } from "./LangPick.tsx";
 import { ActionBar, PrimaryButton } from "./ActionBar.tsx";
+import { WordsField } from "./WordsField.tsx";
 import { ScoreView, planNow } from "./ScoreView.tsx";
 import { TubeView } from "./TubeView.tsx";
 import { Stroboscope } from "./Stroboscope.tsx";
@@ -148,7 +149,6 @@ function useSpeaking(): boolean {
   return on;
 }
 
-/** Speak mode's right column: the speak button, what to say, the gestural score, the consonant chart, the tube and folds. */
 /** In the plugin: the lines a note says, with the next one marked. */
 function Lines() {
   const lines = useSpeech((s) => s.lines);
@@ -169,6 +169,7 @@ function Lines() {
   );
 }
 
+/** Speak mode's right column: what to say and the button that says it, the gestural score, the consonant chart, the tube and folds. */
 export function SpeakRight() {
   const body = useStore((s) => s.body);
   const f0 = useStore((s) => s.source.f0);
@@ -198,6 +199,13 @@ export function SpeakRight() {
   }, []);
   // in IPA mode: the symbols in the box that the voice will not say, updated as the text changes
   const skipped = useMemo(() => (ipa ? skippedLines(text) : []), [ipa, text]);
+
+  // the line of how it's read, or of what isn't said, starts at its start, wherever the last one was left scrolled
+  const reading = useRef<HTMLDivElement>(null);
+  const unsaid = skipped.map((l) => l.symbols.join(" ")).join();
+  useEffect(() => {
+    for (const line of reading.current!.children) line.scrollLeft = 0;
+  }, [trans, unsaid]);
 
   const speak = async () => {
     // the plugin says the next line, as a note would
@@ -238,9 +246,38 @@ export function SpeakRight() {
   );
   const pickDialect = (d: DialectPreset) => setDialect(d);
 
+  const say = (
+    <div className="say">
+      <WordsField
+        value={text}
+        onChange={setText}
+        onSubmit={() => void speak()}
+        spellCheck={!ipa}
+        lang={ipa ? undefined : lang}
+        label={ipa ? "IPA to speak" : "Text to speak"}
+        placeholder={ipa ? "Type IPA, for example ˈhɛloʊ" : inPlugin ? "One line per note" : "Type something to say"}
+      />
+      {/* one line, however much there is to read: it scrolls sideways, and the button under it stays put */}
+      <div ref={reading} className="say-read">
+        <p className="transcription" aria-live="polite" title={trans || undefined}>
+          {trans && !skipped.length ? `/${trans}/` : ""}
+        </p>
+        <div className="say-skipped" aria-live="polite">
+          {skipped.map((l) => (
+            <p key={l.what}>
+              {l.what}: <span className="say-skipped-sym">{l.symbols.join(" ")}</span>
+            </p>
+          ))}
+        </div>
+      </div>
+      {inPlugin && <Lines />}
+    </div>
+  );
+
   return (
     <div className="right right-speak">
-      <ActionBar label="Speak" onSpace={press}>
+      {/* the plugin's words, a line to a note, have a screen of their own */}
+      <ActionBar label="Speak" onSpace={press} above={inPlugin ? undefined : say}>
         <PrimaryButton label="Speak" playing={speaking} busy={busy ? "Preparing…" : null} onClick={press} />
         {/* puts an example in the box: the menu always reads Examples, since the box shows the words */}
         {!inPlugin && (
@@ -263,36 +300,11 @@ export function SpeakRight() {
           </LangPick>
         )}
       </ActionBar>
-      <Screen className="s-say" label="What to say">
-        <div className={`say${inPlugin ? " say-lined" : ""}`}>
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void speak();
-              e.stopPropagation();
-            }}
-            rows={2}
-            spellCheck={!ipa}
-            lang={ipa ? undefined : lang}
-            aria-label={ipa ? "IPA to speak" : "Text to speak"}
-            placeholder={ipa ? "Type IPA, for example ˈhɛloʊ" : inPlugin ? "One line per note" : "Type something for the voice to say"}
-          />
-          <div className="say-read">
-            <p className="transcription" aria-live="polite">
-              {trans ? `/${trans}/` : ""}
-            </p>
-            <div className="say-skipped" aria-live="polite">
-              {skipped.map((l) => (
-                <p key={l.what}>
-                  {l.what}: <span className="say-skipped-sym">{l.symbols.join(" ")}</span>
-                </p>
-              ))}
-            </div>
-          </div>
-          {inPlugin && <Lines />}
-        </div>
-      </Screen>
+      {inPlugin && (
+        <Screen className="s-say" label="What to say">
+          {say}
+        </Screen>
+      )}
       <Screen watch className="s-score" title="Gestural score">
         <ScoreView />
       </Screen>

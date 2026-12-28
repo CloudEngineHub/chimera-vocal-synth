@@ -48,7 +48,8 @@ A hook, `usePhosphor(draw)`, replaces `useCanvasLoop` for the vector screens: DP
   - Sing: vibrato depth, rate, breathy, ring. Beatbox: tempo, swing, mic, bass note. Bestiary: the creature's params, four per page.
 - **Chips** replace toggles and segmented buttons: a framed caps label, lit when on. Mode tabs are chips in the top bar; the body's (and its triangle) are in the face screen's header, after the Voice menu. On a phone that header is two rows: the menu without its frame and the body's chips, then the view options and the triangle.
 - **View options** (3D, pressure, airflow, measure, grid) are a checklist without frames in the face screen's header, quieter than the voice and the body there.
-- **One main button per mode** (`ActionBar`), in the same place: the top of the right column, amber (it makes sound), with the few settings that belong beside it. It also starts the audio, so there is no start prompt; it reads Stop while its sound plays, and Space presses it unless the focus is in a field or on another control.
+- **One main button per mode** (`ActionBar`), in the same place: the top of the right column, amber (it makes sound), with the few settings that belong beside it. It also starts the audio, so there is no start prompt; it reads Stop while its sound plays, and Space presses it unless the focus is in a field or on another control. In Speak and Sing the words it says or sings are above it, in the same panel (`WordsField`).
+- **The text box** is the one bright frame that isn't a button: a `>` and the words, two lines tall (three on a phone), growing to five (seven), then scrolling (the plugin's is always two lines). What it shows about the words keeps its height, so the button under it doesn't move: one line of transcription, two rows of syllables, both scrolling.
 - **The whole head** is always drawn: the crown and the back of the skull are never cropped (`HEAD` in `render/anatomy.ts`).
 
 ## Screens per mode
@@ -56,8 +57,8 @@ A hook, `usePhosphor(draw)`, replaces `useCanvasLoop` for the vector screens: DP
 | Mode | Left | Right column |
 |---|---|---|
 | Play | face (`AnatomyView`) | Breathe + Whisper; tube, vocal folds, spectrum, vowels, voice encoders, keys |
-| Speak | face | Speak + examples menu + rate + IPA; say (text field, transcription), gestural score, consonant chart, tube, vocal folds |
-| Sing | face | Sing + song menu; pitch roll, lyrics chips, spectrum with the ring zone, song encoders, keys |
+| Speak | face | text field, transcription, Speak + examples menu + rate + languages + IPA; gestural score, consonant chart, tube, vocal folds |
+| Sing | face | lyrics, syllable chips, Sing + tune menu + video + languages; pitch roll, spectrum with the ring zone, song encoders, keys |
 | Beatbox | face with the hit's big symbol | Play beat + pattern menu + Mic FX; step sequencer, waterfall spectrogram, pads, tempo encoders + the beat as text, bass keys |
 | Bestiary | creature (`CreatureView`, its description under its name) | the calls + Breathe; creature gallery, waterfall spectrogram and unrolled airway, creature encoders, compact keys |
 
