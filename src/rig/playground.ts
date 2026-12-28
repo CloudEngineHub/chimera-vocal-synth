@@ -843,12 +843,12 @@ renderer.setAnimationLoop((now) => {
   }
   if (easing) refreshPose();
   // A single bloom pass affects everything. In a mixed stage, keep the wireframe threshold
-  // so the grid stays crisp and allow a little of the nerves' glow. The muscle chart has none:
-  // the pass is set for the other looks on the stage, and off when there are none.
-  const nerveGlow = nerveStrength * (1 - 0.65 * nerveClose), glowing = figures.length - charts;
-  bloom.threshold = xrays === glowing ? 0.3 : 0.7;
-  bloom.radius = xrays === glowing ? 0.35 : 0.3;
-  bloom.strength = !glowing ? 0 : xrays === glowing ? nerveGlow : xrays === 0 ? 0.25 : (0.25 + nerveGlow) / 2;
-  bloom.enabled = glowing > 0;
+  // so the grid stays crisp and allow a little of the nerves' glow. A stage with a muscle chart
+  // has none: the pass would make the chart glow too (beside nerves, its tendons went white).
+  const nerveGlow = nerveStrength * (1 - 0.65 * nerveClose);
+  bloom.enabled = charts === 0;
+  bloom.threshold = xrays === figures.length ? 0.3 : 0.7;
+  bloom.radius = xrays === figures.length ? 0.35 : 0.3;
+  bloom.strength = xrays === figures.length ? nerveGlow : xrays === 0 ? 0.25 : (0.25 + nerveGlow) / 2;
   composer.render();
 });

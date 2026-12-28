@@ -26,8 +26,8 @@ again in recording mode. **Escape** leaves the field.
 
 The playground uses one bloom pass. The nerve glow uses the strongest nerve look and dims by the
 largest close-up amount so a nearby face stays legible. Mixed stages keep the wireframe threshold
-and radius and average the wireframe strength with the nerve glow. The muscle chart has no glow:
-a stage of muscle charts only turns the pass off, and beside other looks it's set for them.
+and radius and average the wireframe strength with the nerve glow. A stage with a muscle chart on
+it has no bloom: the pass covers the whole frame, and would make the chart glow too.
 
 ## Files
 
