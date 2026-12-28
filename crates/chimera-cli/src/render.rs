@@ -1,7 +1,7 @@
 //! `chimera render …`: ports of `tools/render-{speech,text,song,beatbox,creature,vowels}.ts`.
 
 use crate::js::{fixed, num, pad_end, pad_start};
-use crate::{Ctx, FS, arg, body, body_mix, peak, repo_path, wav_name};
+use crate::{Ctx, FS, arg, body, body_mix, peak, wav_name};
 use chimera::analysis::lpc::{FormantOpts, estimate_formants};
 use chimera::anatomy::human::{ArticKey, BodyMix, N_ARTIC};
 use chimera::analysis::pitch::{YinOpts, yin_pitch};
@@ -25,7 +25,7 @@ use chimera::phonetics::songs::{DEMO_SONGS, DemoSong};
 use chimera::phonetics::mandarin::{MandarinLexicon, is_han};
 use chimera::phonetics::syllables::{Lang, lyrics_in, lyrics_to_syllables};
 use chimera::phonetics::spanish::{Dialect, NEUTRO, SpanishG2P};
-use chimera::phonetics::finnish;
+use chimera::phonetics::{california, finnish};
 use chimera::phonetics::turkish;
 use chimera::phonetics::{Intonation, Phrase, Plan, Syllable};
 use chimera::voice::human_voice::{HumanVoice, SCOPE_POINTS, SourcePatch, VoiceTelemetry};
@@ -39,27 +39,30 @@ fn render_blocks(v: &mut HumanVoice, out: &mut [f32]) {
     }
 }
 
+// The dictionaries are built in, so `chimera` runs without its checkout (`cargo install`, a copied
+// binary). Their licenses ask that the notice go with a copy: `chimera licenses` prints both.
+const CMUDICT_GZ: &[u8] = include_bytes!("../../../public/data/cmudict.txt.gz");
+pub const CMUDICT_LICENSE: &str = include_str!("../../../public/data/CMUDICT-LICENSE.txt");
+const MANDARIN_GZ: &[u8] = include_bytes!("../../../public/data/mandarin.txt.gz");
+pub const MANDARIN_LICENSE: &str = include_str!("../../../public/data/MANDARIN-PINYIN-LICENSE.txt");
+
+fn gunzip(gz: &[u8]) -> Result<String, String> {
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(gz).read_to_string(&mut text).map_err(|e| format!("a built-in dictionary: {e}"))?;
+    Ok(text)
+}
+
 /// The CMU dictionary (`public/data/cmudict.txt.gz`) loaded into a G2P.
 pub fn g2p() -> Result<EnglishG2P, String> {
-    let path = repo_path("public/data/cmudict.txt.gz");
-    let gz = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    let mut text = String::new();
-    flate2::read::GzDecoder::new(&gz[..])
-        .read_to_string(&mut text)
-        .map_err(|e| format!("{path}: {e}"))?;
     let mut g = EnglishG2P::new();
-    g.load_dict(&text);
+    g.load_dict(&gunzip(CMUDICT_GZ)?);
     Ok(g)
 }
 
 /// The Mandarin front end's lexicon (public/data/mandarin.txt.gz, from tools/build-mandarin.ts).
 pub fn zh() -> Result<MandarinLexicon, String> {
-    let path = repo_path("public/data/mandarin.txt.gz");
-    let gz = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    let mut text = String::new();
-    flate2::read::GzDecoder::new(&gz[..]).read_to_string(&mut text).map_err(|e| format!("{path}: {e}"))?;
     let mut l = MandarinLexicon::new();
-    l.load(&text);
+    l.load(&gunzip(MANDARIN_GZ)?);
     Ok(l)
 }
 
@@ -213,10 +216,37 @@ pub fn say(g: &EnglishG2P, text: &str, body_name: &str) -> Result<Spoken, String
     say_phrases(&g.to_phrases(text), body_name, true, Lang::En)
 }
 
+fn text_options(body_name: &str, english_speech: bool, lang: Lang) -> Result<PlanOptions, String> {
+    Ok(PlanOptions {
+        body: body_mix(body_name)?,
+        t0: 0.05,
+        f0: Some(text_f0(body_name)),
+        english_speech,
+        lang,
+        ..Default::default()
+    })
+}
+
+fn say_california(g: &EnglishG2P, text: &str, body_name: &str) -> Result<Spoken, String> {
+    let (phrases, plan) = california::read(g, text, &text_options(body_name, true, Lang::En)?);
+    speak_plan(&phrases, body_name, plan)
+}
+
 /// Say phrases from any G2P the way `render text` does (see [`say`]).
 fn say_phrases(phrases: &[Phrase], body_name: &str, english_speech: bool, lang: Lang) -> Result<Spoken, String> {
-    let b = body(body_name)?;
-    let f0 = text_f0(body_name);
+    let inputs: Vec<PhraseInput> = phrases
+        .iter()
+        .map(|p| PhraseInput {
+            segments: p.segments.clone(),
+            intonation: Some(p.intonation),
+            pause: Some(p.pause),
+        })
+        .collect();
+    let plan = plan_phrases(&inputs, &text_options(body_name, english_speech, lang)?);
+    speak_plan(phrases, body_name, plan)
+}
+
+fn speak_plan(phrases: &[Phrase], body_name: &str, plan: Plan) -> Result<Spoken, String> {
     let shown: Vec<String> = phrases
         .iter()
         .map(|p| {
@@ -232,27 +262,8 @@ fn say_phrases(phrases: &[Phrase], body_name: &str, english_speech: bool, lang: 
             }
         })
         .collect();
-    let mut voice = HumanVoice::new(FS, b, 2);
-    voice.set_source(&SourcePatch::f0(f0));
-    let inputs: Vec<PhraseInput> = phrases
-        .iter()
-        .map(|p| PhraseInput {
-            segments: p.segments.clone(),
-            intonation: Some(p.intonation),
-            pause: Some(p.pause),
-        })
-        .collect();
-    let plan = plan_phrases(
-        &inputs,
-        &PlanOptions {
-            body: body_name.into(),
-            t0: 0.05,
-            f0: Some(f0),
-            english_speech,
-            lang,
-            ..Default::default()
-        },
-    );
+    let mut voice = HumanVoice::new(FS, body(body_name)?, 2);
+    voice.set_source(&SourcePatch::f0(text_f0(body_name)));
     voice.schedule(&plan.gestures);
     let total = js_round(FS * (plan.end + 0.3)) as usize;
     let mut out = vec![0f32; total];
@@ -260,14 +271,51 @@ fn say_phrases(phrases: &[Phrase], body_name: &str, english_speech: bool, lang: 
     Ok(Spoken { out, plan, shown: shown.join(" | ") })
 }
 
-/// English text through G2P and the phrase planner. `render text <out> ["Text."] [body]`
+#[derive(Debug, PartialEq)]
+struct Reading<'a> {
+    name: &'a str,
+    text: &'a str,
+    body_name: &'a str,
+    california: bool,
+}
+
+fn reading(a: &[String]) -> Result<Reading<'_>, String> {
+    let mut args = a.iter();
+    let mut positional = Vec::new();
+    let mut dialect = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--dialect" if dialect.is_none() => {
+                dialect = Some(args.next().ok_or("--dialect needs original or california")?.as_str());
+            }
+            "--dialect" => return Err("give --dialect only once".into()),
+            // a mistyped option (or one given as --name=value) is an error; text that merely starts
+            // with "--" ("--Wait, can you hear me?") is still the text, as it was before the option existed
+            flag if flag.len() > 2 && flag.starts_with("--") && flag[2..].split('=').next().is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')) => {
+                return Err(format!("unknown render text option {flag:?}"));
+            }
+            _ if positional.len() == 3 => return Err(format!("unexpected render text argument {arg:?}")),
+            _ => positional.push(arg.as_str()),
+        }
+    }
+    let name = positional.first().copied().unwrap_or("out/text");
+    let text = positional.get(1).copied().unwrap_or("Hello world.");
+    let body_name = positional.get(2).copied().unwrap_or("male");
+    let california = match dialect.unwrap_or("original") {
+        "original" => false,
+        "california" => true,
+        d => return Err(format!("unknown dialect {d:?}, choose original or california")),
+    };
+    Ok(Reading { name, text, body_name, california })
+}
+
+/// English text through G2P and the phrase planner.
 pub fn text(ctx: &Ctx, a: &[String]) -> Result<(), String> {
-    let name = arg(a, 0, "out/text");
-    let text = arg(a, 1, "Hello world.");
-    let body_name = arg(a, 2, "male");
+    let Reading { name, text, body_name, california } = reading(a)?;
+    let render = if california { say_california } else { say };
     let g = g2p()?;
     let t = Instant::now();
-    let s = say(&g, text, body_name)?;
+    let s = render(&g, text, body_name)?;
     let ms = ms_since(t);
     println!("{}", s.shown);
     let file = wav_name(name);
@@ -301,6 +349,21 @@ pub fn turkish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let text = arg(a, 1, "Merhaba, nasılsın?");
     let body_name = arg(a, 2, "male");
     let s = say_phrases(&turkish::to_phrases(text), body_name, false, Lang::Tr)?;
+    println!("{}", s.shown);
+    let file = wav_name(name);
+    ctx.write_wav(&file, &s.out)?;
+    println!("wrote {file}  {} s", fixed(s.out.len() as f64 / FS, 2));
+    Ok(())
+}
+
+/// Mandarin text (Han characters or toned pinyin) through its front end and the phrase planner,
+/// its tones drawn as pitch. `render mandarin <out> ["你好。"] [body]`
+pub fn mandarin(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+    let name = arg(a, 0, "out/mandarin");
+    let text = arg(a, 1, "你好，我是中国人。");
+    let body_name = arg(a, 2, "male");
+    let lex = if text.chars().any(is_han) { zh()? } else { MandarinLexicon::new() };
+    let s = say_phrases(&chimera::phonetics::speak::to_phrases(text, chimera::phonetics::syllables::Lang::En, &g2p()?, &chimera::phonetics::spanish::SpanishG2P::new(), &lex), body_name, false, Lang::En)?;
     println!("{}", s.shown);
     let file = wav_name(name);
     ctx.write_wav(&file, &s.out)?;
@@ -1072,6 +1135,23 @@ mod spanish_cli_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_style_is_explicit_and_mistakes_are_errors() {
+        let args = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+        let plain = Reading { name: "out/text", text: "Hello world.", body_name: "male", california: false };
+        assert_eq!(reading(&[]).unwrap(), plain);
+        assert_eq!(reading(&args("--dialect original")).unwrap(), plain);
+        let ca = Reading { name: "out/read", text: "Hello.", body_name: "female", california: true };
+        assert_eq!(reading(&args("--dialect california out/read Hello. female")).unwrap(), ca);
+        assert_eq!(reading(&args("out/read Hello. female --dialect california")).unwrap(), ca);
+        for bad in ["--dialect", "--dialect typo", "--unknown", "--dialet california", "--dialect=california", "--dialect california --dialect original"] {
+            assert!(reading(&args(bad)).is_err(), "{bad}");
+        }
+        // one argv element, as a shell passes quoted text
+        let quoted = ["out/take", "--Wait, can you hear me?", "female"].map(str::to_string);
+        assert_eq!(reading(&quoted).unwrap().text, "--Wait, can you hear me?");
+    }
 
     #[test]
     fn a_demo_song_whose_words_read_as_nothing_is_an_error_naming_it() {

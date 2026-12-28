@@ -146,7 +146,8 @@ impl CreatureVoice {
     /// A voice at output rate `fs_out`. `initial` sets parameters by index (a later entry for the
     /// same index wins; non-finite values are ignored, as missing keys were in TS).
     pub fn new(def: &'static CreatureDef, fs_out: f64, initial: &[(usize, f64)]) -> Self {
-        let m = js_max(1.0, js_round(def.oversample as f64 * if fs_out > 60000.0 { 0.5 } else { 1.0 })) as usize;
+        let m = js_max(1.0, js_round(def.oversample as f64 * if fs_out > 60000.0 { 0.5 } else { 1.0 }));
+        let m = def.min_rate.map_or(m, |r| js_max(m, (r / fs_out).ceil())) as usize;
         let fs = fs_out * m as f64;
         let sim = def.create(fs);
         let ctrl_every = 64 * m;
@@ -446,7 +447,7 @@ impl CreatureVoice {
             let mean = &mut self.mean_acc[ti];
             if let Some(net) = self.sim.net() {
                 for k in 0..t.n {
-                    o.areas.push(net.area[t.first + k] as f32);
+                    o.areas.push(net.area()[t.first + k] as f32);
                     let m = mean[k] / c;
                     o.rms.push(sqrt(js_max(0.0, acc[k] / c - m * m)) as f32);
                 }

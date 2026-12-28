@@ -2,7 +2,7 @@
 //! through `Engine`, and output independent of the host's block size with the sequencer playing,
 //! a body switch, schedules and releases at fixed absolute sample positions.
 mod common;
-use chimera::anatomy::human::{ArticKey, ArticPatch, BodyName};
+use chimera::anatomy::human::{ArticKey, ArticPatch, BodyMix, BodyName};
 use chimera::control::score::{Gesture, Targets};
 use chimera::engine::Engine;
 use chimera::phonetics::beatbox::{BeatStep, beat_ready, parse_beat};
@@ -87,7 +87,7 @@ fn output_does_not_depend_on_the_host_block_size() {
 }
 
 /// A held "ah" from the start button: two seconds at this output rate, its RMS over the second.
-fn held_voice_rms(fs: f64, body: BodyName) -> f64 {
+fn held_voice_rms(fs: f64, body: impl Into<BodyMix>) -> f64 {
     let mut e = Engine::new(fs);
     e.set_body(body);
     e.set_gate(1.0);
@@ -110,6 +110,11 @@ fn the_voice_holds_at_a_bluetooth_headsets_sample_rate() {
         let rms = held_voice_rms(fs, BodyName::Male);
         assert!(rms > 0.5 * reference && rms < 2.0 * reference, "{fs} Hz: RMS {rms:.3}, 48 kHz {reference:.3}");
     }
+    // The whale has its own waveguide. Check the level through the engine as well as the
+    // timing of the individual pulses measured in spermwhale.rs.
+    let full = creature_call_rms(48000.0, "spermwhale");
+    let headset = creature_call_rms(16000.0, "spermwhale");
+    assert!(headset > 0.5 * full && headset < 2.0 * full, "sperm whale: 16 kHz RMS {headset:.4}, 48 kHz {full:.4}");
     // the usual rates simulate as before (the golden fixtures stand)
     use chimera::voice::human_voice::oversample_for;
     assert_eq!([44100.0, 48000.0, 60000.0, 88200.0, 96000.0].map(oversample_for), [2, 2, 2, 1, 1]);
@@ -133,7 +138,8 @@ fn creature_call_rms(fs: f64, id: &str) -> f64 {
 fn the_creatures_hold_at_the_lighter_rate() {
     // A device that can't keep up at 48 kHz falls back to a 32 kHz context (src/audio): each
     // creature's first call must still sound there, about as loud.
-    for id in ["songbird", "seal", "alligator", "elephant"] {
+    for def in chimera::creatures::CREATURES.iter() {
+        let id = def.id;
         let (reference, light) = (creature_call_rms(48000.0, id), creature_call_rms(32000.0, id));
         assert!(light > 0.5 * reference && light < 2.0 * reference, "{id}: RMS {light:.4} at 32 kHz, {reference:.4} at 48 kHz");
     }
@@ -147,6 +153,19 @@ fn the_voice_holds_for_a_child_at_low_device_rates() {
     for fs in [8000.0, 16000.0, 22050.0, 32000.0] {
         let rms = held_voice_rms(fs, BodyName::Child);
         assert!(rms > 0.67 * reference && rms < 1.5 * reference, "child at {fs} Hz: RMS {rms:.3}, 48 kHz {reference:.3}");
+    }
+}
+
+#[test]
+fn the_voice_holds_at_either_end_of_the_tract_length_at_low_device_rates() {
+    // A voice preset's tract length (BodyMix::length) scales every section: the shortest, on a
+    // child, has the shortest sections of all; the longest, on a man, the most of them.
+    for body in [BodyMix::CHILD.with_length(BodyMix::LENGTH.0), BodyMix::MALE.with_length(BodyMix::LENGTH.1)] {
+        let reference = held_voice_rms(48000.0, body);
+        for fs in [8000.0, 16000.0, 22050.0, 32000.0] {
+            let rms = held_voice_rms(fs, body);
+            assert!(rms > 0.67 * reference && rms < 1.5 * reference, "{body:?} at {fs} Hz: RMS {rms:.3}, 48 kHz {reference:.3}");
+        }
     }
 }
 

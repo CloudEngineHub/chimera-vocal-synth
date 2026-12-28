@@ -16,6 +16,40 @@ g2p.setDictionaryText(gunzipSync(readFileSync(new URL("../public/data/cmudict.tx
 const male = { female: 0, child: 0 };
 
 describe("word spans", () => {
+  test("California English keeps the live words on the connected pronunciation", () => {
+    const text = "Wait, did you go home? I can meet you at the pool.";
+    const plain = g2p.toPhrases(text);
+    const [phrases, plan] = g2p.readCalifornia(text, { body: male, rate: 1.16, t0: 0.35 });
+    const words = wordSpans(phrases, plan);
+    expect(words.map((w) => w.text)).toEqual(plain.flatMap((p) => p.words!));
+    const first = (ipa: string) => plan.segments.find((s) => s.ipa === ipa)!;
+    // /d/ + /j/ share a single release on "did", and "go" still has both vowel targets.
+    expect(words[1].t1).toBe(first("dʒ").t1);
+    expect(words[2].t0).toBe(words[1].t1);
+    expect(words[3].t1).toBe(first("u").t1);
+    expect(words[4].t0).toBe(words[3].t1);
+    expect(words[7].t1).toBe(first("tʃ").t1);
+    expect(words[8].t0).toBe(words[7].t1);
+    expect(words.at(-1)?.t1).toBe(plan.segments.at(-1)?.t1);
+    expect(plan.gestures.some((g) => g.targets.contact)).toBe(true);
+    expect(g2p.toPhrases(text)).toEqual(plain);
+    const original = planPhrases(plain, { body: male, t0: 0, englishSpeech: true });
+    expect(original.gestures.some((g) => g.targets.contact || g.targets.creak)).toBe(false);
+  });
+
+  test("the tap in what do you and the nasal in want to both end their own word", () => {
+    const [phrases, plan] = g2p.readCalifornia("What do you want to do? I can do it if you want to.", { body: male, t0: 0 });
+    const spans = wordSpans(phrases, plan);
+    expect(spans.map((s) => s.text)).toEqual("what do you want to do i can do it if you want to".split(" "));
+    const phones = (i: number) => {
+      const { t0, t1 } = spans.at(i)!;
+      return plan.segments.filter((s) => s.t0 >= t0 && s.t1 <= t1).map((s) => s.ipa).join("");
+    };
+    expect([0, 1, 2, 3, 4, 5].map(phones)).toEqual(["wʌ̟ɾ", "ə", "jə", "wɒn", "ə", "dʉ̟"]);
+    expect([-2, -1].map(phones)).toEqual(["wɒnt", "u̟"]);
+    for (const s of spans) expect(s.t1).toBeGreaterThan(s.t0);
+  });
+
   test("a diphthong doesn't shift the words after it", () => {
     const phrases = g2p.toPhrases("I'll be here all week.");
     const plan = planPhrases(phrases, { body: male, t0: 0 });

@@ -37,11 +37,20 @@ export function nearestBody(b: BodyMix): BodyName {
   return bodyWeights(b).reduce((best, x) => (x[1] > best[1] ? x : best))[0];
 }
 
+/**
+ * The register the keys, a demo song's octave and the default pitch follow: a voice preset's own
+ * (Male 1 sings low on a female body), else the nearest body's.
+ */
+export const registerOf = (b: BodyMix, register?: BodyName | null): BodyName => register ?? nearestBody(b);
+
+/** The tract's length (1 when the body doesn't say). */
+export const tractLength = (b: BodyMix) => b.length ?? 1;
+
 export function sameBody(a: BodyMix | null | undefined, b: BodyMix | null | undefined): boolean {
-  return !!a && !!b && a.female === b.female && a.child === b.child;
+  return !!a && !!b && a.female === b.female && a.child === b.child && tractLength(a) === tractLength(b);
 }
 
-export const bodyKey = (b: BodyMix) => `${b.female},${b.child}`;
+export const bodyKey = (b: BodyMix) => `${b.female},${b.child},${tractLength(b)}`;
 
 /** A per-preset quantity blended by the body's weights (geometrically: pitches, frequencies). */
 export function blendLog(b: BodyMix, of: Record<BodyName, number>): number {

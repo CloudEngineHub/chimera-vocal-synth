@@ -2,7 +2,7 @@
 # The macOS part of a release, from build.sh's bundles (signed and notarised by then, on CI), in
 # out/release: CHIMERA-macos.zip, a CHIMERA folder with the three bundles and a how-to, then
 # ../release.ts's SHA256SUMS and manifest.json for it (CI's publish job makes the release's own, with
-# Linux's archive too).
+# the other systems' archives too).
 #
 #   release.sh              the manifest points at the GitHub release plugin-v<version>
 #   release.sh --base URL   ... at URL instead (install-test.sh uses a file:// one)

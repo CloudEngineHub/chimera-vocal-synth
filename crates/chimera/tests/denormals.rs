@@ -181,28 +181,14 @@ fn assert_creature_dies_to_zero_when(id: &str, call: Option<&str>, let_go: &[(&s
     }
 }
 
+/// Every registered creature, so a new one can't skip the check.
 #[cfg(target_arch = "x86_64")]
 #[test]
-fn the_songbird_dies_to_zero() {
-    assert_creature_dies_to_zero("songbird");
-}
-
-#[cfg(target_arch = "x86_64")]
-#[test]
-fn the_seal_dies_to_zero() {
-    assert_creature_dies_to_zero("seal");
-}
-
-#[cfg(target_arch = "x86_64")]
-#[test]
-fn the_alligator_dies_to_zero() {
-    assert_creature_dies_to_zero("alligator");
-}
-
-#[cfg(target_arch = "x86_64")]
-#[test]
-fn the_elephant_dies_to_zero() {
-    assert_creature_dies_to_zero("elephant");
+fn every_creature_dies_to_zero() {
+    chimera::creatures::init();
+    for def in chimera::creatures::CREATURES.iter() {
+        assert_creature_dies_to_zero(def.id);
+    }
 }
 
 /// A call that takes a dial away from zero and lets it go again. The dial's smoothed value then

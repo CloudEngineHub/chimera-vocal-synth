@@ -34,19 +34,26 @@ for tests and the `chimera` CLI.
   screen. Latin-script language is chosen with one shared setting for Speak and Sing; Spanish has
   Neutro, Rioplatense and Castellano presets. In IPA mode a notice under the box lists the symbols
   and marks the voice doesn't say (`chimera render speech` prints the same as warnings).
+  For English text, switch from CHIMERA's own voice to [**California**](docs/california.md)
+  to try a connected Southern California reading.
 - **Sing**: type words and the **Sing** button sings them to a tune picked by its mood, each line
   fitted to a phrase of it (Tempo and Key on the Voice screen); **Record video** sings it again into a
   9:16 clip to share. The keys sing the same words a syllable at a time, legato or not, onto a
   pitch roll; consonants land before the beat. Lyrics can be English, Turkish, Spanish or Finnish
-  (chosen with EN/TR/ES/FI: Latin script can't tell them apart), Korean (Hangul: one block per note,
-  with Korean sound rules), Japanese (kana, one mora per note) or Russian; each language is a front
-  end ([docs/language-front-ends.md](docs/language-front-ends.md)). Spanish supports neutral Latin
-  American, Rioplatense and Castilian presets.
+  (chosen with EN/TR/ES/FI: Latin script can't tell them apart), Mandarin (Han characters), Korean
+  (Hangul: one block per note, with Korean sound rules), Japanese (kana, one mora per note) or
+  Russian; each language is a front end ([docs/language-front-ends.md](docs/language-front-ends.md)).
+  Spanish supports neutral Latin American, Rioplatense and Castilian presets. The Tune menu lists
+  the moods, which take any words, then the demo songs under their language.
 - **Beatbox**: pads and a step sequencer, every drum an articulatory gesture.
-- **Bestiary**: songbird (two-voice syrinx), seal, alligator and elephant.
+- **Bestiary**: songbird (two-voice syrinx), seal, alligator, elephant, cat (meows, and a purr
+  that keeps going as it breathes in) and sperm whale (seven Dominica codas, a creak and
+  echolocation clicks).
 - **Duet** (`?show=<id>`): two 3D heads replay a pre-rendered song.
 
-Male, female and child bodies blend continuously. Everything on screen animates from live
+Male, female and child bodies blend continuously, and the Voice menu under them picks a preset
+voice: a body (its tract's length and the register it sings in, too) and its tone set together
+(`src/ui/voices.ts`). Everything on screen animates from live
 engine state: pressure in the airway, airflow, the vocal folds, spectra and formants.
 
 ## Run it
@@ -70,8 +77,8 @@ MIDI notes sing the lyrics, one syllable per note (Sing); play the posture you'v
 the next line of text (Speak); or play mouth drums and hum, with a beat that follows the host's tempo
 (Beatbox). Everything saves with the project, and the voice parameters can be automated.
 
-On a Mac (signed and notarised) or on Linux (x86_64), the release installs with one command (or
-download it from [chimera.audio/plugin](https://chimera.audio/plugin/)):
+Download the release from [chimera.audio/plugin](https://chimera.audio/plugin/). On a Mac (signed and
+notarised) or on Linux (x86_64), it also installs with one command:
 
 ```sh
 curl -fsSL https://chimera.audio/install.sh | sh
@@ -90,8 +97,8 @@ crates/chimera-plugin/macos/update.sh
 ```
 
 To build it on Linux: `crates/chimera-plugin/linux/build.sh --install`. On Windows, in Git Bash with
-Rust's MSVC toolchain: `crates/chimera-plugin/windows/build.sh --install`. The Windows build isn't
-released yet. See [docs/plugin.md](docs/plugin.md), "Releases".
+Rust's MSVC toolchain: `crates/chimera-plugin/windows/build.sh --install`. See
+[docs/plugin.md](docs/plugin.md), "Releases".
 
 Offline renders and measurement:
 
@@ -104,6 +111,9 @@ bun tools/spectrogram.ts in.wav out.png
 bun tools/musicxml-to-notes.ts score.mxl P1 --out p1.json   # a score's part → `render notes` melody
 ```
 
+`cargo install --path crates/chimera-cli` puts `chimera` on your PATH. The dictionaries are built in,
+so renders work without the checkout (`chimera licenses` prints their notices).
+
 ## Docs
 
 - [docs/architecture.md](docs/architecture.md): the acoustic model (FDTD airway, sources,
@@ -114,6 +124,7 @@ bun tools/musicxml-to-notes.ts score.mxl P1 --out p1.json   # a score's part →
   display look.
 - [docs/csd-comparison.md](docs/csd-comparison.md): scoring the voice against the Children's
   Song Dataset.
+- [California English](docs/california.md) covers the listening examples, speech controls and pronunciation rules.
 - [docs/speech-comparison.md](docs/speech-comparison.md): scoring the speech against real
   speakers, phone by phone (the TSP speech database).
 - [docs/russian.md](docs/russian.md): how Russian text is read, and what is approximate.

@@ -244,3 +244,6 @@ fn curly_apostrophes_agree_across_word_speak_and_sing() {
     let hello_chips: Vec<String> = lyrics_to_syllables("‘hello!’", g).into_iter().map(|s| s.text).collect();
     assert_eq!(hello_chips, ["hel", "lo"]);
 }
+
+#[path = "english/california.rs"]
+mod california;

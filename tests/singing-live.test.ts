@@ -321,6 +321,47 @@ describe("Sing mode, live keys", () => {
     sing().setLyrics("Hello there");
   });
 
+  test("the Tune menu lists the moods, then every song under its language; a Latin-script song sets EN/TR/ES/FI, another script leaves it", async () => {
+    const { TUNES, TUNE_MENU, SONG_LANG, isLatin } = await import("../src/song/tunes.ts");
+    const { DEMO_SONGS } = await import("../src/wasm/engine.ts");
+    const sing = useSing.getState;
+    const byName = (n: string) => TUNES.find((t) => t.name === n)!;
+    // each demo song's language is declared (a song added to the engine's catalog needs a line in
+    // SONG_LANG), and every one the menu lists as a song has one
+    for (const t of TUNES.filter((t) => t.lyrics !== undefined)) expect(SONG_LANG[t.name], t.name).toBeDefined();
+    expect(Object.keys(SONG_LANG).every((n) => DEMO_SONGS.some((d) => d.name === n))).toBe(true);
+    expect([byName("送别"), byName("さくら さくら"), byName("Ночной ветер"), byName("Daisy Bell")].map((t) => t.lang)).toEqual(["zh", "ja", "ru", "en"]);
+    // EN, TR and FI are what picking a song can set; the other scripts read themselves
+    expect((["en", "tr", "es", "fi", "zh", "ja", "ko", "ru"] as const).filter((l) => isLatin(l))).toEqual(["en", "tr", "es", "fi"]);
+    // every tune once: the moods first, then the songs, each language's together under its heading
+    expect(TUNE_MENU.map((e) => e.tune.id).sort()).toEqual(TUNES.map((t) => t.id).sort());
+    const groups = TUNE_MENU.map((e) => e.group).filter((g, i, a) => a.indexOf(g) === i);
+    expect(groups[0]).toBe("Tunes, any words");
+    for (const g of groups) {
+      const at = TUNE_MENU.map((e, i) => (e.group === g ? i : -1)).filter((i) => i >= 0);
+      expect(at[at.length - 1] - at[0] + 1, g).toBe(at.length);
+    }
+    expect(TUNE_MENU.filter((e) => e.group === "Tunes, any words").every((e) => e.tune.lang === undefined)).toBe(true);
+    expect(TUNE_MENU.find((e) => e.tune.name === "送别")!.group).toBe("Songs in Mandarin");
+    expect(TUNE_MENU.find((e) => e.tune.name === "Daisy Bell")!.group).toBe("Songs in English");
+    // under TR, a song in Han script brings its words and leaves TR lit (Speak's language too)
+    sing().setTune("joyful");
+    sing().setLyrics("çok güzel");
+    sing().setLang("tr");
+    sing().setTune(byName("送别").id);
+    expect(sing().lyrics).toBe(byName("送别").lyrics!);
+    expect(sing().lang).toBe("tr");
+    // a Latin-script song sets EN; a mood brings back the player's words and TR
+    sing().setTune(byName("Daisy Bell").id);
+    expect(sing().lang).toBe("en");
+    sing().setTune("joyful");
+    expect(sing().lyrics).toBe("çok güzel");
+    expect(sing().lang).toBe("tr");
+    sing().setLang("en");
+    sing().setTune("dreamy");
+    sing().setLyrics("Hello there");
+  });
+
   test("empty lyrics sing the tune on la, highlighting nothing", async () => {
     voice = new WasmVoice(FS);
     const sing = useSing.getState;
@@ -610,5 +651,155 @@ describe("a main button pressed before the audio is up", () => {
     expect(useStore.getState().beat.playing).toBe(false);
     engineStub.start = start;
     useStore.setState({ startError: null });
+  });
+});
+
+describe("voice presets (#184)", () => {
+  test("a preset sets its body, tone and vibrato; Default voice puts the tone back and keeps the body; a hand edit is Custom", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { chooseVoice, voiceChoiceOf, VOICE_PRESETS, DEFAULT_TONE } = await import("../src/ui/voices.ts");
+    const { DEFAULT_VIBRATO } = await import("../src/ui/singing.ts");
+    const st = () => useStore.getState();
+    const now = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
+    st().setBody(MALE);
+    chooseVoice("default");
+    expect(now()).toBe("default");
+
+    const child = VOICE_PRESETS.find((p) => p.id === "child1")!;
+    chooseVoice("child1");
+    expect(st().body).toEqual(child.body);
+    for (const [k, v] of Object.entries(child.tone)) expect(st().source[k as keyof typeof child.tone]).toBe(v);
+    expect(useSing.getState().vibrato).toBe(child.vibrato);
+    expect(now()).toBe("child1");
+    // pitch and breath pressure are not the preset's: they stay as the body set them
+    expect(st().source.pressure).toBeGreaterThan(0);
+
+    // edited by hand, it is no preset any more
+    st().setSource({ breathiness: 0.5 });
+    expect(now()).toBeNull();
+
+    // Default voice: the app's tone and vibrato, on the body chosen
+    chooseVoice("default");
+    expect(st().body).toEqual(child.body);
+    expect(st().source.breathiness).toBe(DEFAULT_TONE.breathiness);
+    expect(useSing.getState().vibrato).toBe(DEFAULT_VIBRATO);
+    expect(now()).toBe("default");
+
+    st().setBody(MALE);
+  });
+
+  test("Female 1 shortens the tract; Male 1 sings a female body in the male register; the chips and Default voice drop both", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { chooseVoice, voiceChoiceOf, VOICE_PRESETS } = await import("../src/ui/voices.ts");
+    const { defaultF0, PRESETS } = await import("../src/ui/body.ts");
+    const st = () => useStore.getState();
+    const now = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
+    const preset = (id: string) => VOICE_PRESETS.find((p) => p.id === id)!;
+    const bodies: unknown[] = [];
+    engineStub.setBody = (b: unknown) => void bodies.push(b);
+
+    chooseVoice("female1");
+    expect(st().body).toEqual({ female: 1, child: 0, length: 0.877 });
+    expect(bodies.at(-1)).toEqual(st().body); // the engine gets the length
+    expect(st().register).toBeNull();
+    expect(now()).toBe("female1");
+
+    // Male 1: the plain female body, but the male register and pitch
+    chooseVoice("male1");
+    expect(st().body).toEqual(PRESETS.female);
+    expect(st().register).toBe("male");
+    expect(st().source.f0).toBe(defaultF0(PRESETS.male));
+    expect(now()).toBe("male1");
+    // the same body in its own register is not Male 1
+    useStore.setState({ register: null });
+    expect(now()).toBeNull();
+    chooseVoice("male1");
+
+    // a chip sets the body alone: own register and tract, and the tone left as it was → Custom
+    st().setBody(PRESETS.female);
+    expect(st().register).toBeNull();
+    expect(now()).toBeNull();
+    chooseVoice("female2");
+    expect(st().body.length).toBe(preset("female2").body.length);
+    st().setBody(PRESETS.female);
+    expect(st().body.length).toBeUndefined();
+
+    // Default voice from a shortened tract: the body's own length again
+    chooseVoice("female2");
+    chooseVoice("default");
+    expect(st().body).toEqual(PRESETS.female);
+    expect(now()).toBe("default");
+
+    delete engineStub.setBody;
+    st().setBody(MALE);
+  });
+
+  test("the menu lists the lit chip's voices; Male 1 lights Male; a chip leaves a preset for its body's default voice", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { chooseBody, chooseVoice, voiceChoiceOf, voiceGroupOf, voicesFor } = await import("../src/ui/voices.ts");
+    const { PRESETS } = await import("../src/ui/body.ts");
+    const st = () => useStore.getState();
+    const now = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
+    const listed = () => voicesFor(st().body, now(), st().register).map((p) => p.id);
+
+    chooseBody("male");
+    chooseVoice("default");
+    expect(listed()).toEqual(["male1"]);
+    chooseVoice("male1");
+    expect(voiceGroupOf(st().body, now(), st().register)).toBe("male"); // on a female body
+    expect(listed()).toEqual(["male1"]);
+    // a knob turned on Male 1 keeps the Male chip lit and its voices listed
+    st().setSource({ breathiness: 0.3 });
+    expect(now()).toBeNull();
+    expect(voiceGroupOf(st().body, now(), st().register)).toBe("male");
+    expect(listed()).toEqual(["male1"]);
+    // and the Male chip's Default voice is the male body, not Male 1's female one (review on #185)
+    chooseVoice("default");
+    expect(st().body).toEqual(PRESETS.male);
+    expect(st().register).toBeNull();
+    expect(now()).toBe("default");
+    expect(voiceGroupOf(st().body, now(), st().register)).toBe("male");
+    chooseVoice("male1");
+
+    // to Female: her default voice, and her voices listed
+    chooseBody("female");
+    expect(now()).toBe("default");
+    expect(st().register).toBeNull();
+    expect(voiceGroupOf(st().body, now())).toBe("female");
+    expect(listed()).toEqual(["female1", "female2"]);
+    chooseBody("child");
+    expect(listed()).toEqual(["child1"]);
+
+    // a tone of your own stays across a chip
+    st().setSource({ breathiness: 0.55 });
+    chooseBody("male");
+    expect(st().source.breathiness).toBe(0.55);
+    expect(now()).toBeNull();
+    // a blend from the triangle lights no chip and lists its nearest body's voices
+    st().setBody({ female: 0.8, child: 0.1 });
+    expect(voiceGroupOf(st().body, now())).toBeNull();
+    expect(listed()).toEqual(["female1", "female2"]);
+
+    st().setBody(PRESETS.male);
+    chooseVoice("default");
+  });
+
+  test("a demo song follows the register, not the body", async () => {
+    const { TUNES } = await import("../src/song/tunes.ts");
+    const FEMALE = { female: 1, child: 0 };
+    voice = new WasmVoice(FS);
+    let sent: { gestures: Gesture[] } | null = null;
+    const schedule = engineStub.schedule as typeof fakeEngine.schedule;
+    engineStub.schedule = (plan: { gestures: Gesture[] }) => ((sent = plan), schedule(plan));
+    const top = async (register?: "male") => {
+      expect(await playTune("joyful", FEMALE, () => Promise.resolve(), {}, register)).toBe(true);
+      stopSinging();
+      return Math.max(...sent!.gestures.map((g) => g.targets.f0 ?? 0));
+    };
+    const tune = TUNES.find((t) => t.id === "joyful")!;
+    const octaves = tune.octave.female - tune.octave.male;
+    expect(octaves).toBeGreaterThan(0);
+    expect((await top()) / (await top("male"))).toBeCloseTo(2 ** octaves, 2);
+    engineStub.schedule = schedule;
   });
 });

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>CHIMERA plugin</title>
-    <meta name="description" content="CHIMERA, a voice made of air, as a CLAP, VST3 and AU instrument for macOS and Linux." />
+    <meta name="description" content="CHIMERA, a voice made of air, as a CLAP, VST3 and AU instrument for macOS, Windows and Linux." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <style>
@@ -196,12 +196,13 @@
         <h1>The plugin</h1>
         <p>CHIMERA in your DAW: notes sing lyrics, say lines or play mouth drums in time with the host. The same voice and screens as this website, saved with your project.</p>
         <p class="dim"><b>Mac:</b> CLAP, VST3 and AU. macOS 11 or later, Apple silicon and Intel. Signed and notarised. Tried in REAPER, Bitwig and FL Studio.</p>
+        <p class="dim"><b>Windows:</b> CLAP and VST3. Windows 10 and 11, x64. Tried in REAPER and FL Studio. Not signed yet: if Windows says it protected your PC, click More info, then Run anyway.</p>
         <p class="dim"><b>Linux:</b> CLAP and VST3, x86_64, glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and newer). The plugin's editor opens in your web browser. Tried in REAPER.</p>
         <div class="downloads">
           <a class="download" href="https://github.com/jamesondh/chimera-vocal-synth/releases/latest/download/CHIMERA-macos.zip">Download for Mac</a>
+          <a class="download" href="https://github.com/jamesondh/chimera-vocal-synth/releases/latest/download/CHIMERA-windows.zip">Download for Windows</a>
           <a class="download" href="https://github.com/jamesondh/chimera-vocal-synth/releases/latest/download/CHIMERA-linux.tar.gz">Download for Linux</a>
         </div>
-        <p class="dim">A Windows build isn't released yet.</p>
       </section>
 
       <section>
@@ -213,12 +214,15 @@
 
       <section>
         <h2>Install by hand</h2>
-        <p>Unpack the download and copy each plugin into its folder. On a Mac, Finder's Go &gt; Go to Folder opens a path.</p>
+        <p>Unpack the download and copy each plugin into its folder. On a Mac, Finder's Go &gt; Go to Folder opens a path. On Windows, <code>Install CHIMERA.cmd</code> does it for you.</p>
         <table>
           <tr><th colspan="2">Mac</th></tr>
           <tr><td><code>CHIMERA.clap</code></td><td><code>~/Library/Audio/Plug-Ins/CLAP</code></td></tr>
           <tr><td><code>CHIMERA.vst3</code></td><td><code>~/Library/Audio/Plug-Ins/VST3</code></td></tr>
           <tr><td><code>CHIMERA.component</code></td><td><code>~/Library/Audio/Plug-Ins/Components</code></td></tr>
+          <tr><th colspan="2">Windows</th></tr>
+          <tr><td><code>CHIMERA.clap</code></td><td><code>C:\Program Files\Common Files\CLAP</code></td></tr>
+          <tr><td><code>CHIMERA.vst3</code></td><td><code>C:\Program Files\Common Files\VST3</code></td></tr>
           <tr><th colspan="2">Linux</th></tr>
           <tr><td><code>CHIMERA.clap</code></td><td><code>~/.clap</code></td></tr>
           <tr><td><code>CHIMERA.vst3</code></td><td><code>~/.vst3</code></td></tr>

@@ -111,6 +111,11 @@ export class EnglishG2P {
     return call("g2pPhrases", { text, lang, dialect });
   }
 
+  /** The pronunciation and the score must share the same connected-speech boundaries. */
+  readCalifornia(text: string, options: PlanOptions): [Phrase[], Plan] {
+    return call("californiaSpeech", { text, options });
+  }
+
   /** One word → segments with lexical stress. `reduce`: weak forms of function words (speech). */
   word(w: string, reduce = true, lang: Lang = "en", dialect?: DialectPreset): Segment[] {
     return call("g2pWord", { word: w, reduce, lang, dialect });
@@ -181,6 +186,24 @@ export function turkishPhrases(text: string): Phrase[] {
  */
 export function finnishPhrases(text: string): Phrase[] {
   return call("fiPhrases", { text });
+}
+
+/**
+ * Speak's text → phrases of segments, split into script runs and each run read by its reader
+ * (crates/chimera/src/phonetics/speak.rs): Han characters (once the lexicon is loaded, see
+ * MandarinLexicon) and lines of toned pinyin are Mandarin, each syllable's tone on its vowel; other
+ * Latin words and numbers are read as `lang` (English through the page's dictionary). Text with no
+ * Mandarin is read by `lang`'s reader, whole. `dialect` is a Spanish preset name (neutro, rioplatense, castellano).
+ */
+export function speakPhrases(text: string, lang: Lang = "en", dialect?: DialectPreset): Phrase[] {
+  return call("speakPhrases", { text, lang, dialect });
+}
+
+/** Whether Speak reads Mandarin in `text` with the chip `lang`: a phrase with Han characters, or a
+ *  line of toned pinyin (routed by script, as Sing reads lyrics; the language chips say what other
+ *  Latin script is, and only English lets pinyin stand without Han or kana beside it). */
+export function isMandarinText(text: string, lang: Lang = "en"): boolean {
+  return call("zhText", { text, lang });
 }
 
 // ------------------------------------------------------------------ planning

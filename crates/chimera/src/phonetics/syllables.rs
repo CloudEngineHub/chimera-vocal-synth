@@ -24,7 +24,7 @@ use super::planner::is_vowel;
 use super::{Segment, Syllable};
 use serde::{Deserialize, Serialize};
 
-// English onsets (IPA), longest first matters only for the search below
+// English onsets (IPA).
 #[rustfmt::skip]
 pub(crate) const ONSETS_EN: &[&str] = &[
     "p", "b", "t", "d", "k", "g", "f", "v", "θ", "ð", "s", "z", "ʃ", "ʒ", "h", "m", "n", "l", "ɹ", "w", "j", "tʃ", "dʒ",
@@ -93,15 +93,42 @@ pub fn is_spanish_onset(cluster: &[Segment]) -> bool {
 
 /// Split one word's segments with the selected language's legal onset clusters.
 pub fn syllabify_segments_lang(segs: &[Segment], lang: SyllableLang) -> Vec<SyllableParts> {
-    let is_onset: fn(&[Segment]) -> bool = match lang {
-        SyllableLang::English => is_english_onset,
-        SyllableLang::Spanish => is_spanish_onset,
+    let onsets = match lang {
+        SyllableLang::English => ONSETS_EN,
+        SyllableLang::Spanish => ONSETS_ES,
     };
-    syllabify_with(segs, is_onset)
+    syllabify_by_length(segs, |cluster| listed_onset_len(cluster, onsets))
+}
+
+/// A longer suffix cannot match once its IPA exceeds the longest entry. Count bytes
+/// for that bound, but return segments: one segment can be several characters.
+pub(super) fn listed_onset_len(cluster: &[Segment], onsets: &[&str]) -> usize {
+    match cluster {
+        [] => return 0,
+        [seg] => return usize::from(onsets.contains(&seg.ipa.as_str())),
+        _ => {}
+    }
+    let max_bytes = onsets.iter().map(|s| s.len()).max().unwrap_or(0);
+    let mut suffix = String::new();
+    let mut best = 0;
+    for (i, seg) in cluster.iter().rev().enumerate() {
+        if suffix.len() + seg.ipa.len() > max_bytes {
+            break;
+        }
+        suffix.insert_str(0, &seg.ipa);
+        if onsets.contains(&suffix.as_str()) {
+            best = i + 1;
+        }
+    }
+    best
 }
 
 /// Split segments by assigning the longest legal onset between two vowel nuclei.
 pub fn syllabify_with(segs: &[Segment], is_onset: impl Fn(&[Segment]) -> bool) -> Vec<SyllableParts> {
+    syllabify_by_length(segs, |c| (1..=c.len()).rev().find(|&n| is_onset(&c[c.len() - n..])).unwrap_or(0))
+}
+
+pub(super) fn syllabify_by_length(segs: &[Segment], onset_len: impl Fn(&[Segment]) -> usize) -> Vec<SyllableParts> {
     let vi: Vec<usize> = segs.iter().enumerate().filter(|(_, s)| is_vowel(&s.ipa, BodyMix::MALE)).map(|(i, _)| i).collect();
     if vi.is_empty() {
         return Vec::new();
@@ -113,14 +140,7 @@ pub fn syllabify_with(segs: &[Segment], is_onset: impl Fn(&[Segment]) -> bool) -
         if let Some(&next) = vi.get(n + 1) {
             // consonants between this vowel and the next: the longest legal onset goes right
             let between = &segs[v + 1..next];
-            let mut k = 0;
-            for len in (1..=between.len()).rev() {
-                if is_onset(&between[between.len() - len..]) {
-                    k = len;
-                    break;
-                }
-            }
-            end = next - k;
+            end = next - onset_len(between);
         }
         out.push(SyllableParts { onset: segs[start..v].to_vec(), nucleus: segs[v].clone(), coda: segs[v + 1..end].to_vec() });
         start = end;

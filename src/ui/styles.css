@@ -1099,11 +1099,31 @@ body {
   text-shadow: var(--glow-blue);
 }
 
-/* the body: preset chips and the triangle between them */
+/* the body: preset chips and the triangle between them; the voice below (or beside, if it fits) */
 .body-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  min-width: 0;
+}
+
+.body-row,
+.voice-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+/* what the voice is made of: wraps beside the menu rather than pushing it on */
+.voice-note {
+  flex: 1 1 12em;
+  min-width: 0;
+  max-width: 24em;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--label);
 }
 
 .body-pad {
@@ -1343,6 +1363,10 @@ button.primary.large {
 }
 
 /* a creature's calls: several sound buttons side by side, the one sounding lit */
+.right-bestiary .act-row {
+  gap: 8px;
+}
+
 .act-call {
   min-height: 40px;
   padding: 8px 14px 8px 11px;
@@ -1351,6 +1375,10 @@ button.primary.large {
   letter-spacing: 0.08em;
   background: transparent;
   box-shadow: none;
+}
+
+.right-bestiary .act-call {
+  padding: 8px 10px 8px 8px;
 }
 
 .act-call .act-icon {
@@ -1967,6 +1995,11 @@ input[type="range"]::-moz-range-thumb {
   min-width: 0;
 }
 
+/* Keep the two English readings side by side, including above the text on a phone. */
+.say-row .segmented {
+  flex: 0 0 auto;
+}
+
 .say textarea {
   flex: 1;
   min-width: 0;
@@ -2132,6 +2165,9 @@ input[type="range"]::-moz-range-thumb {
   }
   .say-row {
     flex-wrap: wrap;
+  }
+  .say .say-row textarea {
+    flex-basis: 100%;
   }
   /* room to wrap here, rather than cut the transcription short */
   .say .transcription {
@@ -2595,14 +2631,17 @@ input[type="range"]::-moz-range-thumb {
   min-height: 80px;
 }
 
-/* the gallery is drawings that scale with the screen, laid over its body like a canvas */
+/* One column per creature. On phones the gallery wraps into rows of two. */
 .s-gallery .specimens {
-  position: absolute;
-  inset: 0;
-  padding: 4px 14px 12px;
+  flex: 1;
+  contain: size;
+  max-height: none;
+  padding: 4px 8px 8px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
 }
 
 .s-gallery .specimen {
@@ -2611,7 +2650,8 @@ input[type="range"]::-moz-range-thumb {
   gap: 2px;
   justify-items: center;
   min-height: 0;
-  padding: 6px;
+  padding: 4px 2px;
+  text-align: center;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 0;
@@ -2632,7 +2672,13 @@ input[type="range"]::-moz-range-thumb {
   width: 100%;
   height: 100%;
   min-height: 0;
+  margin: 0;
   filter: drop-shadow(0 0 2px rgba(79, 182, 242, 0.6));
+}
+
+.s-gallery .specimen-name,
+.s-gallery .specimen-latin {
+  padding: 0;
 }
 
 .s-gallery .specimen-name {
@@ -2697,7 +2743,9 @@ input[type="range"]::-moz-range-thumb {
     grid-template-areas: "act" "gallery" "cparams" "keys" "wf" "airway";
   }
   .s-gallery .specimens {
+    grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
   }
   .s-gallery .screen-body {
     min-height: 300px;

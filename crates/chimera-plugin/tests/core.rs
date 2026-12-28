@@ -1097,6 +1097,11 @@ fn a_new_body_stops_the_line_and_replans_for_its_airway() {
     assert_eq!(v["generation"], shared.speech.lock().unwrap().lines_generation);
     assert!(v["plan"]["gestures"].as_array().is_some_and(|g| !g.is_empty()) && v["phrases"][0]["words"][0] == "goodbye", "{v}");
     assert_eq!(bridge.request("/speech/9").status, 404);
+    send(r#"{"type":"speech","california":true}"#.to_string());
+    run(&mut c, &shared, &[], 256, |_| 256);
+    assert_eq!(c.speech_cursor(), 1, "changing the voice leaves the cursor alone");
+    let plan = shared.speech.lock().unwrap().lines[0].plan.clone();
+    assert!(plan.gestures.iter().any(|g| g.targets.has(chimera::control::score::ControlKey::CONTACT)));
     assert_eq!(bridge.request("/speech/pad").status, 404, "no pad yet");
     send(r#"{"type":"sayIpa","ipa":"ˈɑtɑ"}"#.to_string());
     assert_eq!(bridge.request("/speech/pad").status, 200);
@@ -1109,7 +1114,13 @@ fn settings_from_before_speak_still_load() {
     let s: Settings = serde_json::from_str(old).unwrap();
     assert_eq!((s.lyrics.as_str(), s.mode, s.start_syllable), ("la", Mode::Play, 2));
     assert_eq!(s.speech, SpeechSettings::default());
-    let edited = Settings { mode: Mode::Speak, speech: SpeechSettings { text: "Two\nlines".into(), ipa: true, rate: 1.5, start_line: 1 }, ..s };
+    let prior: SpeechSettings = serde_json::from_str(r#"{"text":"Old words","ipa":false,"rate":1.25,"startLine":0}"#).unwrap();
+    assert!(!prior.california);
+    let ipa = SpeechSettings { ipa: true, text: "ˈɑpɑ".into(), ..prior };
+    let old = plan_lines(&ipa, BodyMix::MALE, g2p());
+    let ca = plan_lines(&SpeechSettings { california: true, ..ipa }, BodyMix::MALE, g2p());
+    assert_eq!(serde_json::to_vec(&old).unwrap(), serde_json::to_vec(&ca).unwrap(), "the voice switch leaves IPA alone");
+    let edited = Settings { mode: Mode::Speak, speech: SpeechSettings { text: "Two\nlines".into(), ipa: true, california: true, rate: 1.5, start_line: 1 }, ..s };
     let back: Settings = serde_json::from_str(&serde_json::to_string(&edited).unwrap()).unwrap();
     assert_eq!(back, edited);
 }

@@ -6,7 +6,7 @@ use chimera::engine::default_f0;
 use chimera::phonetics::english::EnglishG2P;
 use chimera::phonetics::ipa::tokenize_ipa;
 use chimera::phonetics::planner::{PhraseInput, PlanOptions, plan_phrases};
-use chimera::phonetics::{Intonation, Phrase, Plan};
+use chimera::phonetics::{Intonation, Phrase, Plan, california};
 use serde::{Deserialize, Serialize};
 
 /// The text to say and how, as a project saves it.
@@ -16,6 +16,8 @@ pub struct SpeechSettings {
     pub text: String,
     /// the text is IPA
     pub ipa: bool,
+    /// English speech only. Older projects keep their original pronunciation.
+    pub california: bool,
     pub rate: f64,
     /// where the lines restart when the transport starts
     pub start_line: usize,
@@ -23,7 +25,7 @@ pub struct SpeechSettings {
 
 impl Default for SpeechSettings {
     fn default() -> Self {
-        SpeechSettings { text: "Hello. Can you hear me?".to_string(), ipa: false, rate: 1.0, start_line: 0 }
+        SpeechSettings { text: "Hello. Can you hear me?".to_string(), ipa: false, california: false, rate: 1.0, start_line: 0 }
     }
 }
 
@@ -50,6 +52,14 @@ fn plan(text: &str, phrases: Vec<Phrase>, body: BodyMix, rate: f64, english_spee
 pub fn plan_lines(s: &SpeechSettings, body: BodyMix, g2p: &EnglishG2P) -> Vec<SpokenLine> {
     let mut lines = Vec::new();
     for line in s.text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if s.california && !s.ipa {
+            let opts = PlanOptions { body, rate: Some(s.rate), f0: Some(default_f0(body)), ..Default::default() };
+            let (phrases, plan) = california::read(g2p, line, &opts);
+            if !phrases.is_empty() {
+                lines.push(SpokenLine { text: line.to_string(), phrases, plan });
+            }
+            continue;
+        }
         let phrases = if s.ipa { ipa_phrases(line) } else { g2p.to_phrases(line) };
         if !phrases.is_empty() {
             lines.push(plan(line, phrases, body, s.rate, true));

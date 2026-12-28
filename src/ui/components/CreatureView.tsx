@@ -149,7 +149,13 @@ export function CreatureView() {
       }
     }
 
-    // sound sources: a ring sized by the vibration envelope, ripples paced by the pitch
+    // A click travels through tissue. The engine reports each leg's envelope, no tube nodes.
+    for (const { key, path } of vis.paths ?? []) {
+      const level = st.view.pressure ? tele.source[key] : 0;
+      beamPts(ctx, path.map(S), level > 0.02 ? heat(0.35 + 0.65 * level) : V.blueMid, 1.5, { hot: level > 0.3 });
+    }
+
+    // Pitched sources ripple continuously. A snap has its own envelope and makes one ripple.
     const pp = def.params.find((p) => p.role === "pitch");
     const paramValue = (key: string, dflt: number) => (live ? (live.params[key] ?? dflt) : (st.cparams[def.id]?.[key] ?? dflt));
     const pitch = pp ? paramValue(pp.key, pp.default) : 200;
@@ -157,19 +163,20 @@ export function CreatureView() {
     (vis.sources ?? []).forEach((s, i) => {
       const color = SLOTS[i % 4];
       const raw = Math.max(0, Math.min(1, live?.source[s.key] ?? 0));
-      const pk = Math.max(raw, (glyph.current.peak[s.key] ?? 0) * Math.exp(-dt / 0.18));
+      const pk = pp ? Math.max(raw, (glyph.current.peak[s.key] ?? 0) * Math.exp(-dt / 0.18)) : raw;
       glyph.current.peak[s.key] = pk;
-      const ph = ((glyph.current.phase[s.key] ?? 0) + dt * rate) % 1;
+      const ph = pp ? ((glyph.current.phase[s.key] ?? 0) + dt * rate) % 1 : 1 - pk;
       glyph.current.phase[s.key] = ph;
       const [x, y] = S(s.at);
       const r0 = 3.5 + 6 * pk;
-      if (pk > 0.04) for (let j = 0; j < 3; j++) {
+      if (pk > 0.04) for (let j = 0; j < (pp ? 3 : 1); j++) {
         const u = (ph + j / 3) % 1;
         ring(ctx, x, y, r0 + u * 24, color, 1, { alpha: (1 - u) * Math.min(1, pk * 1.3) * 0.8 });
       }
       ring(ctx, x, y, r0, color, 1.5, { hot: true });
       dot(ctx, x, y, 1.8, color);
-      labels.push({ text: s.label.toUpperCase(), x: x + 14, y: y + 18, color });
+      const [lx, ly] = s.labelAt ? S(s.labelAt) : [x + 14, y + 18];
+      labels.push({ text: s.label.toUpperCase(), x: lx, y: ly, color });
     });
 
     if (st.view.calipers) {
@@ -202,13 +209,15 @@ export function CreatureView() {
       label(ctx, state.toUpperCase(), w - 16, 30, { size: 13, color: V.amber, align: "right", ls: 0.16 });
       if (pitchText) label(ctx, pitchText, w - 16, 50, { size: 11, color: V.amber, align: "right", ls: 0.12 });
     }
-    // a scale bar: 1 drawing unit (about a centimetre)
+    // Drawing units are centimetres, except the whale fits its whole body length (in metres).
     const unit = vw > 60 ? 10 : 1;
+    const metres = tele.params.bodyLength;
+    const bar = metres ? (vw * sc) / metres : unit * sc;
     const by = h - slotH - 10;
-    seg(ctx, 18, by, 18 + unit * sc, by, V.blueMid, 1.2);
+    seg(ctx, 18, by, 18 + bar, by, V.blueMid, 1.2);
     seg(ctx, 18, by - 4, 18, by + 4, V.blueMid, 1.2);
-    seg(ctx, 18 + unit * sc, by - 4, 18 + unit * sc, by + 4, V.blueMid, 1.2);
-    label(ctx, `${unit} CM`, 26 + unit * sc, by + 3, { size: LABEL_MIN, color: TEXT.secondary, ls: 0.14 });
+    seg(ctx, 18 + bar, by - 4, 18 + bar, by + 4, V.blueMid, 1.2);
+    label(ctx, metres ? "1 M" : `${unit} CM`, 26 + bar, by + 3, { size: LABEL_MIN, color: TEXT.secondary, ls: 0.14 });
 
     // the first four parameters, OP-1 style, across the bottom (the encoders on the right share the colours)
     const params = def.params.slice(0, 4);
@@ -233,5 +242,5 @@ export function CreatureView() {
       else if (f.unit) label(ctx, f.unit.toUpperCase(), cx, cy + 32 + big, { size: LABEL_MIN, color, ls: 0.14 });
     });
   });
-  return <canvas ref={ref} className="creature-canvas" aria-label="Creature airway: its outline, its airways lit by sound pressure, and its sound sources" role="img" />;
+  return <canvas ref={ref} className="creature-canvas" aria-label="Creature outline, sound sources and the path sound takes through the body" role="img" />;
 }

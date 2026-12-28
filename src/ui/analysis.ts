@@ -5,7 +5,7 @@
  */
 import { airwayModel, dropAirwayModel, airwayFrame, airwayAreas, airwayTransfer, TractMap, NEUTRAL, ARTIC_KEYS, VOWELS, VOWEL_TARGETS, type AirwayModel, type HumanArtic, type HumanBody, type HumanFrame } from "../wasm/engine.ts";
 
-import { bodyWeights, type BodyMix } from "./body.ts";
+import { bodyWeights, tractLength, type BodyMix } from "./body.ts";
 
 /** Language-specific vowels that the planner sings but the vowel space leaves out: Mandarin's
  *  apical vowels ɿ ʅ and retracted u̠ ʊ̠, and Finnish's calibrated æ̞ u̝ ɑ̠, which would sit on
@@ -47,6 +47,8 @@ export class VoiceModel {
     const parts = bodyWeights(body)
       .filter(([, w]) => w > 0)
       .map(([n, w]) => ({ w, table: VOWEL_TARGETS[n] ?? {} }));
+    // a preset's longer or shorter tract moves every formant by its inverse
+    const k = 1 / tractLength(body);
     // the vowel space (chart, pad, readouts) leaves out the Mandarin-only vowels (NOT_ON_THE_MAP);
     // the planner still sings them
     this.vowels = VOWELS.filter((v) => !NOT_ON_THE_MAP.has(v.ipa) && parts.every((p) => p.table[v.ipa])).map((v) => {
@@ -63,7 +65,7 @@ export class VoiceModel {
         const x = at((t) => t.artic[k]);
         if (x !== undefined) artic[k] = x;
       }
-      return { ipa: v.ipa, example: v.example, F1: at((t) => t.formants[0])!, F2: at((t) => t.formants[1])!, artic };
+      return { ipa: v.ipa, example: v.example, F1: at((t) => t.formants[0])! * k, F2: at((t) => t.formants[1])! * k, artic };
     });
   }
 

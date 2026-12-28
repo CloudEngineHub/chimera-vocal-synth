@@ -1,6 +1,6 @@
 /** Engine types as the UI sees them (the JSON shapes of the Rust engine's serde types). */
 export type ArticKey = "jaw" | "tbX" | "tbY" | "ttX" | "ttY" | "ttCurl" | "root" | "lipAp" | "lipProt" | "lipWidth" | "labiodental" | "velum" | "larynx" | "epilarynx" | "ventricular" | "lateral" | "dorsum";
-export type SourceKey = "abduction" | "closure" | "breath" | "f0" | "vibrato";
+export type SourceKey = "abduction" | "closure" | "breath" | "f0" | "vibrato" | "contact" | "creak" | "aspiration" | "fauces";
 export type ControlKey = ArticKey | SourceKey;
 
 export interface Gesture {
@@ -46,11 +46,13 @@ export interface HumanArtic {
 
 /**
  * A body between the three calibrated ones (mirrors the engine's BodyMix): `female` from the adult
- * male (0) to the adult female (1), `child` from adult (0) to child (1).
+ * male (0) to the adult female (1), `child` from adult (0) to child (1), and `length` the tract's
+ * scale (absent = 1, the blend's own; the voice presets set it).
  */
 export interface BodyMix {
   female: number;
   child: number;
+  length?: number;
 }
 
 export interface HumanBody {
@@ -179,6 +181,13 @@ export interface Segment {
   glide?: number;
   /** a long sound: this many times the duration rules' length (Turkish's vowel before ğ) */
   length?: number;
+  /** a lexical pitch contour on a syllable's vowel, as [share of its rhyme, semitones from the base]
+   *  points (Mandarin's tones, set by its front end): drawn instead of the intonation's accents */
+  pitch?: [number, number][];
+  /** inherent and minimum durations (ms) for a sound the shared table doesn't know (Mandarin's vowels) */
+  inherentMs?: [number, number];
+  /** said by English Speak's reader inside another language's phrase: English speech's timing and stop aspiration */
+  english?: boolean;
 }
 
 /** What the engine will not say as written in a piece of IPA text (see `skippedIpa`). */

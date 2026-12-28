@@ -7,7 +7,7 @@
 //! object's lifetime; JavaScript must still re-create its typed-array views whenever
 //! `memory.buffer` changes (memory growth detaches them), and copy telemetry before the next call.
 //!
-//! # Gesture records (layout version 1, [`GESTURE_RECORD`] = 272 bytes, little-endian)
+//! # Gesture records (layout version 3, [`GESTURE_RECORD`] = 304 bytes, little-endian)
 //! | offset | type        | field |
 //! |-------:|-------------|-------|
 //! | 0      | f64         | t0 |
@@ -18,10 +18,10 @@
 //! | 40     | f64         | speed (NaN: absent) |
 //! | 48     | f64         | releaseHold (NaN: absent) |
 //! | 56     | f64         | tag (NaN: absent) |
-//! | 64     | 22 × f64    | targets in ControlKey order: the 17 articulators (ArticKey order), then abduction, closure, breath, f0, vibrato (NaN: absent) |
-//! | 240    | u8          | label length in bytes (255: no label) |
-//! | 241    | 24 × u8     | label, UTF-8, cut at a character boundary |
-//! | 265    | 7 × u8      | padding |
+//! | 64     | 26 × f64    | targets in ControlKey order: the 17 articulators (ArticKey order), then abduction, closure, breath, f0, vibrato, contact, creak, aspiration, fauces (NaN: absent) |
+//! | 272    | u8          | label length in bytes (255: no label) |
+//! | 273    | 24 × u8     | label, UTF-8, cut at a character boundary |
+//! | 297    | 7 × u8      | padding |
 //!
 //! # Beat-step records ([`STEP_RECORD`] = 48 bytes, in the same record area)
 //! | offset | type     | field |
@@ -40,9 +40,10 @@ use chimera::engine::{Engine, MAX_SCHEDULE};
 use chimera::phonetics::beatbox::{BeatStep, MAX_BEAT_STEPS};
 use chimera::voice::human_voice::{SourcePatch, TELE_LABELS, VoiceTelemetry};
 
-pub const GESTURE_RECORD: usize = 272;
+const LABEL_OFFSET: usize = 64 + 8 * N_CONTROL;
+pub const GESTURE_RECORD: usize = (LABEL_OFFSET + 1 + Label::CAP).next_multiple_of(8);
 pub const STEP_RECORD: usize = 48;
-pub const LAYOUT_VERSION: u32 = 1;
+pub const LAYOUT_VERSION: u32 = 3;
 /// Largest `engine_render` request (frames).
 pub const MAX_RENDER: usize = 4096;
 
@@ -89,8 +90,8 @@ pub fn read_gesture(b: &[u8]) -> Gesture {
     for k in 0..N_CONTROL {
         targets.0[k] = f(8 + k);
     }
-    let len = b[240];
-    let label = if len == 255 { None } else { Some(Label::from_bytes(&b[241..241 + (len as usize).min(Label::CAP)])) };
+    let len = b[LABEL_OFFSET];
+    let label = if len == 255 { None } else { Some(Label::from_bytes(&b[LABEL_OFFSET + 1..LABEL_OFFSET + 1 + (len as usize).min(Label::CAP)])) };
     Gesture { t0: f(0), t1: f(1), ramp_in: f(2), ramp_out: f(3), strength: f(4), speed: opt(f(5)), release_hold: opt(f(6)), tag: opt(f(7)), targets, label }
 }
 
@@ -104,11 +105,11 @@ pub fn write_gesture(g: &Gesture, b: &mut [u8]) {
         put(8 + k, g.targets.0[k]);
     }
     match &g.label {
-        None => b[240] = 255,
+        None => b[LABEL_OFFSET] = 255,
         Some(l) => {
             let bytes = l.as_bytes();
-            b[240] = bytes.len() as u8;
-            b[241..241 + bytes.len()].copy_from_slice(bytes);
+            b[LABEL_OFFSET] = bytes.len() as u8;
+            b[LABEL_OFFSET + 1..LABEL_OFFSET + 1 + bytes.len()].copy_from_slice(bytes);
         }
     }
 }
@@ -286,15 +287,15 @@ pub unsafe extern "C" fn engine_set_gate(h: *mut Handle, level: f64) {
     handle!(h).engine.set_gate(level);
 }
 
-/// Switch body: `female` 0 (male) … 1 (female), `child` 0 (adult) … 1 (child); see `BodyMix`.
-/// Allocates. The new voice's node counts can be read with `engine_n_ph`/`engine_n_or`.
+/// Switch body: `female` 0 (male) … 1 (female), `child` 0 (adult) … 1 (child), `length` the tract's
+/// scale (1 = the blend's own; a non-finite one counts as 1); see `BodyMix`. Allocates. The new voice's node counts can be read with `engine_n_ph`/`engine_n_or`.
 ///
 /// # Safety
 /// `h` must be a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn engine_set_body(h: *mut Handle, female: f64, child: f64) {
+pub unsafe extern "C" fn engine_set_body(h: *mut Handle, female: f64, child: f64, length: f64) {
     let h = handle!(h);
-    h.engine.set_body(BodyMix::new(female, child));
+    h.engine.set_body(BodyMix::new(female, child).with_length(length));
     h.engine.telemetry(&mut h.tele); // resize the telemetry buffers for the new voice
 }
 
@@ -352,6 +353,13 @@ pub unsafe extern "C" fn engine_body_female(h: *mut Handle) -> f64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn engine_body_child(h: *mut Handle) -> f64 {
     handle!(h).engine.info().body.child
+}
+
+/// # Safety
+/// `h` must be a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn engine_body_length(h: *mut Handle) -> f64 {
+    handle!(h).engine.info().body.length
 }
 
 /// Evaluate one of the engine's math functions (diagnostics: native and wasm must agree bit for
