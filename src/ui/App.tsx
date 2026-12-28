@@ -82,8 +82,12 @@ function TopBar() {
       />
       <div className="topbar-right">
         <label className="volume">
-          <span>Volume</span>
-          <input type="range" min={0} max={1} step={0.01} value={volume} onChange={(e) => setVolume(Number(e.target.value))} style={{ "--pos": `${volume * 100}%` } as React.CSSProperties} />
+          <span className="volume-name">Volume</span>
+          {/* on a phone, instead of the name */}
+          <svg className="volume-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M2 6h3l4-3.5v11L5 10H2zM11.5 5.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          </svg>
+          <input type="range" aria-label="Volume" min={0} max={1} step={0.01} value={volume} onChange={(e) => setVolume(Number(e.target.value))} style={{ "--pos": `${volume * 100}%` } as React.CSSProperties} />
         </label>
         {stopped ? (
           <span className="load error">{stopped}</span>

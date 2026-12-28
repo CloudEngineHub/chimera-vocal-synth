@@ -1047,6 +1047,54 @@ body {
   width: 90px;
 }
 
+.volume-icon {
+  display: none;
+}
+
+/* a phone: the name and what goes with it on one row, the tabs edge to edge under it, then the
+   head. The engine's load is a figure for a desktop; a phone that can't keep up is told so in the
+   action bar. Under the plugin's narrowest window, so this is the browser's alone */
+@media (max-width: 640px) {
+  .topbar {
+    gap: 6px 12px;
+  }
+  .topbar-right {
+    flex-wrap: nowrap;
+    gap: 14px;
+  }
+  .topbar > .segmented {
+    order: 1;
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0;
+  }
+  .topbar > .segmented button {
+    padding: 9px 8px;
+    letter-spacing: 0.06em;
+  }
+  .topbar .wordmark {
+    font-size: 20px;
+    letter-spacing: 0.24em;
+  }
+  .volume-icon {
+    display: block;
+    flex: none;
+  }
+  .volume-name {
+    display: none;
+  }
+  .volume {
+    gap: 6px;
+  }
+  .volume input {
+    width: 72px;
+  }
+  .topbar .load {
+    display: none;
+  }
+}
+
 .brand {
   gap: 18px;
   align-items: baseline;
@@ -2004,8 +2052,8 @@ input[type="range"]::-moz-range-thumb {
     height: 36px;
   }
   .view-toggles {
-    justify-content: space-between;
-    gap: 0 6px;
+    /* one row down to 320 px */
+    gap: 0 min(12px, 2.6vw);
     padding: 0;
   }
   /* Speak's settings, a row each, edge to edge like the rows above */
