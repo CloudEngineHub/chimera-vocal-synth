@@ -12,7 +12,9 @@ export function WordsField(props: { value: string; onChange: (v: string) => void
     box.current?.focus();
     box.current?.select();
     // as if deleted by hand, so undo brings the words back
-    if (!document.execCommand("delete")) onChange("");
+    document.execCommand("delete");
+    // where that did nothing, whatever it answered
+    if (box.current?.value) onChange("");
   };
   return (
     // all of the box is the text's to click, not only its column (the button takes the focus there too)

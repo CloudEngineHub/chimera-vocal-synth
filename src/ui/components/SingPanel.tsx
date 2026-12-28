@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { inPlugin } from "../../audio/pluginBridge.ts";
 import { useStore } from "../store.ts";
 import { useSing, playTune, stopSinging, soundingSyllable, sungNow, ensureDictionary } from "../singing.ts";
@@ -42,6 +42,23 @@ export const singInfo: InfoFn = (_m, _f, tele) => {
   return out;
 };
 
+/** The syllables keep two rows, however many there are: the marked one's row goes to the top when it's out of sight, so the next is in view too. */
+function showMarked(list: HTMLElement) {
+  const box = list.getBoundingClientRect();
+  const mark = list.querySelector(".syl.now, .syl.next")?.getBoundingClientRect();
+  if (mark && (mark.top < box.top || mark.bottom > box.bottom)) list.scrollTop += mark.top - box.top;
+}
+
+/** The arrow keys, Home and End move the focus along the syllables. */
+function moveAlong(e: KeyboardEvent<HTMLElement>) {
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>(".syl")];
+  const i = all.indexOf(e.target as HTMLElement);
+  const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: all.length - 1 }[e.key];
+  if (i < 0 || to === undefined) return;
+  e.preventDefault();
+  all[to]?.focus();
+}
+
 /** The words to sing, and the syllables they become. */
 function Lyrics() {
   const lyrics = useSing((s) => s.lyrics);
@@ -54,14 +71,16 @@ function Lyrics() {
   const setCursor = useSing((s) => s.setCursor);
   const at = demo ? sungAt : -1;
   const done = demo ? sungAt : cursor;
-  // the syllables keep two rows, however many there are: the marked one's row is scrolled to the top
-  // when it's out of sight, so the next is in view too
   const list = useRef<HTMLDivElement>(null);
+  useEffect(() => showMarked(list.current!), [done, syllables]);
   useEffect(() => {
-    const box = list.current?.getBoundingClientRect();
-    const mark = list.current?.querySelector(".syl.now, .syl.next")?.getBoundingClientRect();
-    if (box && mark && (mark.top < box.top || mark.bottom > box.bottom)) list.current!.scrollTop += mark.top - box.top;
-  }, [done, syllables]);
+    // another width breaks the rows elsewhere (a phone turned on its side)
+    const ro = new ResizeObserver(() => showMarked(list.current!));
+    ro.observe(list.current!);
+    return () => ro.disconnect();
+  }, []);
+  // one stop for Tab, so Sing is one press past the syllables however many there are
+  const stop = Math.min(Math.max(done, 0), syllables.length - 1);
   return (
     <div className="lyrics">
       <WordsField
@@ -72,11 +91,12 @@ function Lyrics() {
         placeholder="Type the words to sing"
         title="Sing sings these words to the tune, a line to each of its phrases. Each key sings the next syllable; hold a key while you press the next one to sing legato. A lone “-” between words holds a vowel over several notes; hyphens split a word your way (“ti-ger”)."
       />
-      <div ref={list} className="syllables" role="group" aria-label="Syllables. Each note sings the marked one; choose another to start there.">
+      <div ref={list} className="syllables" role="toolbar" onKeyDown={moveAlong} aria-label="Syllables. Each note sings the marked one; choose another to start there.">
         {syllables.map((s, i) => (
           <span key={i} className={`syl-wrap${s.wordEnd ? " word-end" : ""}`}>
             <button
               className={`syl${!demo && i === cursor ? " next" : ""}${i === at ? " now" : ""}${i < done ? " sung" : ""}${s.melisma ? " held" : ""}`}
+              tabIndex={i === stop ? 0 : -1}
               onClick={() => setCursor(i)}
               aria-current={!demo && i === cursor ? "step" : undefined}
               title={s.melisma ? "Held vowel: carries the previous syllable onto this note" : `Sing from “${s.text}”`}

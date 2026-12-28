@@ -136,10 +136,11 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   await page.locator(".act-primary").click();
   logs.push(`[${tag}] Speak's button over every example: ${[...spots].join(", ")} px down`);
   if (spots.size !== 1) errors.push(`[${tag}] Speak's button moves with the example or its reading: ${[...spots].join(", ")} px`);
+  const beforeClear = await sayBox.inputValue();
   await page.getByRole("button", { name: "Clear the words" }).click();
   const cleared = await sayBox.inputValue();
   await page.keyboard.press("Control+z");
-  if (cleared || !(await sayBox.inputValue())) errors.push(`[${tag}] clearing the box left "${cleared}", or undo didn't bring the words back`);
+  if (cleared || (await sayBox.inputValue()) !== beforeClear) errors.push(`[${tag}] clearing the box left "${cleared}", or undo didn't bring the words back`);
   // Sing's box grows with a long song, then scrolls; the syllables keep two rows and follow the marked one
   await page.getByRole("radio", { name: "Sing" }).click();
   const lyricsBox = page.locator(".lyrics textarea");
@@ -153,16 +154,34 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   const [longest, two3] = await heights();
   if (longest > 220 || !(await hidden())) errors.push(`[${tag}] thirty lines of lyrics aren't scrolled in the box (${longest} px)`);
   if (two !== two2 || two !== two3) errors.push(`[${tag}] the syllables' height moves with the lyrics: ${two}, ${two2}, ${two3} px`);
-  await page.locator(".syl").nth(100).click(); // and takes the focus out of the box, so the key sings
+  await page.locator(".syl").nth(170).click(); // and takes the focus out of the box, so the key sings
   await page.locator(".syllables").evaluate((e) => (e.scrollTop = 0));
   await page.keyboard.press("d");
   await page.waitForTimeout(300);
-  const marked = await page.evaluate(() => {
+  const inView = () => page.evaluate(() => {
     const box = document.querySelector(".syllables")!.getBoundingClientRect(), m = document.querySelector(".syl.next")!.getBoundingClientRect();
     return m.top >= box.top - 1 && m.bottom <= box.bottom + 1;
   });
+  const marked = await inView();
   logs.push(`[${tag}] a longer song: the lyrics box ${short_} → ${longer} → ${longest} px, syllables ${two} px, the marked one in view: ${marked}`);
   if (!marked) errors.push(`[${tag}] the next syllable is scrolled out of sight`);
+  // and stays in view at another width; and Tab passes all of them in one press
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: size.height });
+  await page.waitForTimeout(300);
+  const turned = await inView();
+  await page.setViewportSize(size);
+  if (!turned) errors.push(`[${tag}] the next syllable is out of sight once the window is narrower`);
+  await page.locator(".syl.next").focus();
+  await page.keyboard.press("ArrowRight");
+  const along = await page.evaluate(() => [...document.querySelectorAll(".syl")].indexOf(document.activeElement!) - [...document.querySelectorAll(".syl")].indexOf(document.querySelector(".syl.next")!));
+  await page.locator(".syl.next").focus();
+  const stops: string[] = [];
+  for (let i = 0; i < 3 && !stops.includes("Sing"); i++) {
+    await page.keyboard.press("Tab");
+    stops.push(await page.evaluate(() => document.activeElement!.textContent!.trim()));
+  }
+  if (along !== 1 || !stops.includes("Sing")) errors.push(`[${tag}] from the marked syllable → moved ${along}, and Tab went to ${stops.join(", ")}, not Sing`);
   await lyricsBox.fill(ownLyrics);
   await page.getByRole("radio", { name: "Speak" }).click();
   await page.locator("button.ipa", { hasText: "ʃ" }).first().click();
