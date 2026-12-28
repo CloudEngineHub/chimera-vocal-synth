@@ -794,6 +794,7 @@ describe("the muscle chart", () => {
       const { rig, muscles } = build(voice), view = new M.muscles.MuscleView(muscles), camera = new THREE.PerspectiveCamera();
       male ??= parts(muscles);
       expect(parts(muscles)).toEqual(male);
+      expect(male.length).toBe(2 * 93);
       rig.pose(M.pose.neutral());
       const at = (artic: typeof M.REST_ARTIC) => {
         view.update(camera, artic, null, 0, 900);
@@ -843,5 +844,13 @@ describe("the muscle chart", () => {
     }
     expect(most).toBeGreaterThan(0.5);
     expect(cheek).toBeGreaterThan(0.2);
+    // and once the cheeks have settled, a still face isn't posed again every frame (the spring only
+    // reaches 0 about 50 s after a puff)
+    let late = 0;
+    for (let f = 0; f < 180; f++) {
+      view.update(camera, M.REST_ARTIC, null, 1 / 60, 900);
+      if (view.faceMoved) view.pose(), f >= 120 && late++;
+    }
+    expect(late).toBe(0);
   });
 });

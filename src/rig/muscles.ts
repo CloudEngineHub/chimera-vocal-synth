@@ -771,9 +771,6 @@ export class MuscleView {
     this.upload();
   }
 
-  /** the canvas's size (nothing here depends on it: for the same calls as the other views) */
-  resize(_w: number, _h: number, _pixelRatio = 1): void {}
-
   /** the muscles where the rig and the face are now (after rig.pose and update) */
   pose(): void {
     this.muscles.pose();
@@ -799,8 +796,9 @@ export class MuscleView {
   update(camera: THREE.PerspectiveCamera, artic: HumanArtic, tele: TelemetryMessage | null, dt: number, _height: number): void {
     this.group.updateWorldMatrix(true, false);
     this.head.update(camera, artic, tele, dt);
-    // the face's skin follows the articulation and the cheeks' puff (which springs on by itself)
-    const key = JSON.stringify(artic) + " " + this.head.head.face.puff;
+    // the face's skin follows the articulation and the cheeks' puff (which springs on by itself),
+    // to a thousandth (0.02 mm at the cheek): the spring only reaches 0 about 50 s after a puff
+    const key = JSON.stringify(artic) + " " + Math.round(this.head.head.face.puff * 1000);
     if (key !== this.lastArtic) this.faceMoved = true;
     this.lastArtic = key;
   }

@@ -293,10 +293,10 @@ Render it without bloom: its tendons' highlights would glow.
   so the face's muscles are a few mm off mirrored.
 
 `bun test tests/rig.test.ts` poses every preset and checks no muscle edge stretches more than
-2.5 times as much as the skin under it does, every point stays within 2 cm of its skin, the two
-sides mirror at neutral, a parent's transform moves it all once, every voice gets every muscle
-with the face's moving with the jaw while the crown's don't, and the cheeks' puff moves the face's
-muscles.
+2.5 times as much as the skin under it does (2.5 times its length where the skin doesn't
+stretch), every point stays within 2 cm of its skin, the two sides mirror at neutral, a parent's
+transform moves it all once, every voice gets every muscle with the face's moving with the jaw
+while the crown's don't, and the cheeks' puff moves the face's muscles until it settles.
 
 ## Provenance
 
