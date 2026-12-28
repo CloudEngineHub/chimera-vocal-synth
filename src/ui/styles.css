@@ -2036,24 +2036,70 @@ input[type="range"]::-moz-range-thumb {
   .left .screen-body {
     min-height: 118vw;
   }
-  /* the head's header: each row from edge to edge, and tall enough for a thumb */
-  .left .screen-head > *,
-  .left .body-control > * {
-    flex: 1 1 100%;
+  /* the head's header, two rows tall enough for a thumb: the voice and the body, then the view
+     options and the triangle. Its parts are laid out as one (display: contents), so the triangle
+     can leave the body's chips for the second row */
+  .left .screen-head {
+    --pad: clamp(40px, 100vw - 320px, 64px);
+    gap: 4px 8px;
   }
+  .left .body-control,
   .left .body-row {
-    justify-content: space-between;
-  }
-  .left .body-control .menu select {
-    width: 100%;
+    display: contents;
   }
   .left .body-control .menu,
   .left .body-control .segmented button {
     height: 36px;
   }
+  /* the menu is its words and an arrow: the lit chip is the row's one box. It gives way to the
+     chips, cutting a long name short */
+  .left .body-control .menu {
+    flex: 1 1 0;
+    min-width: 0;
+    border: 0;
+  }
+  .left .body-control .menu select {
+    /* as wide as the name chosen; where a browser can't do that, as wide as the longest */
+    field-sizing: content;
+    width: auto;
+    max-width: 100%;
+    padding-left: 0;
+    padding-right: 18px;
+    background-position: right 2px center;
+    text-overflow: ellipsis;
+  }
+  .left .body-row > .segmented {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+  .left .body-control .segmented button {
+    padding-left: 7px;
+    padding-right: 7px;
+    letter-spacing: 0.04em;
+  }
+  .left .screen-tools {
+    order: 1;
+    /* all the triangle leaves, so this starts the second row */
+    flex: 0 0 calc(100% - var(--pad) - 8px);
+  }
+  .left .body-pad {
+    order: 2;
+    position: relative;
+  }
+  .left .body-pad svg {
+    width: var(--pad);
+    height: auto;
+  }
+  /* small to look at, not to hit */
+  .left .body-pad::after {
+    content: "";
+    position: absolute;
+    inset: -4px -8px -8px;
+  }
   .view-toggles {
-    /* one row down to 320 px */
-    gap: 0 min(12px, 2.6vw);
+    /* one row down to 360 px */
+    gap: 0 min(10px, 1.4vw);
     padding: 0;
   }
   /* Speak's settings, a row each, edge to edge like the rows above */
