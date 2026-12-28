@@ -46,8 +46,8 @@ A hook, `usePhosphor(draw)`, replaces `useCanvasLoop` for the vector screens: DP
 - **Pages of four.** An encoder screen shows four and pages through the rest:
   - Play: VOICE (pitch, breath, pressed, vibrato), TONE (breathy, rough, fry, glide), MOUTH (lip round, lip open, protrude, jaw), THROAT (tongue root, tip curl, velum, larynx), LARYNX (twang, false folds).
   - Sing: vibrato depth, rate, breathy, ring. Beatbox: tempo, swing, mic, bass note. Bestiary: the creature's params, four per page.
-- **Chips** replace toggles and segmented buttons: a framed caps label, lit when on. Mode tabs are chips in the top bar; the body's (and its triangle) are in the face screen's header.
-- **View options** (pressure, airflow, measurements, grid) become chips in the face screen's corner.
+- **Chips** replace toggles and segmented buttons: a framed caps label, lit when on. Mode tabs are chips in the top bar; the body's (and its triangle) are in the face screen's header, after the Voice menu.
+- **View options** (3D, pressure, airflow, measure, grid) are a checklist without frames in the face screen's header, quieter than the voice and the body there.
 - **One main button per mode** (`ActionBar`), in the same place: the top of the right column, amber (it makes sound), with the few settings that belong beside it. It also starts the audio, so there is no start prompt; it reads Stop while its sound plays, and Space presses it unless the focus is in a field or on another control.
 - **The whole head** is always drawn: the crown and the back of the skull are never cropped (`HEAD` in `render/anatomy.ts`).
 

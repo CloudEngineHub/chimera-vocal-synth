@@ -693,25 +693,29 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
   await page.goto(link.href, { waitUntil: "networkidle" });
   const box = page.getByLabel("Text to speak");
   const radio = (name: string) => page.getByRole("radio", { name, exact: true });
+  const voice = page.getByRole("combobox", { name: "Voice", exact: true });
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-sing")!));
   if (saved.lang !== "fi" || saved.lyrics !== "Tässä on minun lauluni.") errors.push("[speech] listening changed the saved song");
-  if (await box.getAttribute("lang") !== "en" || await radio("California").getAttribute("aria-checked") !== "true")
+  if (await box.getAttribute("lang") !== "en" || await voice.inputValue() !== "california")
     errors.push("[speech] the listening link missed California English");
   await box.fill("My bag is in the van.");
   const speak = page.getByRole("button", { name: "Speak", exact: true });
-  for (const dialect of ["California", "CHIMERA"]) {
-    await radio(dialect).click();
+  for (const dialect of ["california", "default"]) {
+    await voice.selectOption(dialect);
     await speak.click();
     await page.getByRole("button", { name: "Stop", exact: true }).first().waitFor();
     const ipa = await page.locator(".transcription").textContent();
-    if (!ipa || (ipa.includes("æ̠") && ipa.includes("æ̝")) !== (dialect === "California"))
+    if (!ipa || (ipa.includes("æ̠") && ipa.includes("æ̝")) !== (dialect === "california"))
       errors.push(`[speech] ${dialect} read bag and van as ${ipa}`);
     await speak.waitFor();
   }
+  await voice.selectOption("california");
   await page.locator(".right-speak").getByRole("button", { name: "Turkish" }).click();
+  const offered = () => voice.locator("option[value=california]").evaluate((o: HTMLOptionElement) => !o.disabled);
+  if (await voice.inputValue() !== "default" || await offered()) errors.push("[speech] the Voice menu offers California for Turkish");
   await radio("Sing").click();
   await radio("Speak").click();
-  if (await box.getAttribute("lang") !== "tr" || await radio("California").count())
+  if (await box.getAttribute("lang") !== "tr" || await offered())
     errors.push("[speech] returning to Speak overrode Turkish");
   await page.close();
 }

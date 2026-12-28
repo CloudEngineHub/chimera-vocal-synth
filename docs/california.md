@@ -1,7 +1,8 @@
 # California English
 
 Open **Speak**, choose **EN** and type “We could grab coffee on the way home.”
-Press **Speak**. Choose **California** and play it again.
+Press **Speak**. Choose **California** in the **Voice** menu, under Male / Female / Child, and
+play it again.
 Keep the body, pitch and rate the same for a fair comparison. To open straight
 on that example, add `?voice=california` to the app URL. The shortcut starts
 with the female body and waits for a click to make sound.

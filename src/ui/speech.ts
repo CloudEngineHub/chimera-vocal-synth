@@ -23,7 +23,7 @@ interface SpeechState {
   ipa: boolean;
   /** Only applies to English text, never the IPA pad or songs. */
   california: boolean;
-  /** A direct listening link opens Speak in English once, even over a saved song in another language. */
+  /** A direct listening link opens Speak in English, even over a saved song in another language, until a language is picked or Speak is left. */
   openInEnglish: boolean;
   rate: number;
   /** in the plugin: the lines a note says, and the next one */

@@ -9,7 +9,7 @@ import type { ParamDef } from "../wasm/types.ts";
 import type { BodyName } from "../worklet/protocol.ts";
 import { BEAT_PRESETS, BASS_NOTE, beatReady, parseBeat, type BeatStep } from "../wasm/engine.ts";
 import { singNoteOn, singNoteOff, stopSinging } from "./singing.ts";
-import { stopSpeaking, cutSpeech } from "./speech.ts";
+import { stopSpeaking, cutSpeech, useSpeech } from "./speech.ts";
 import { connectMidi, disconnectMidi, type MidiStatus } from "./midi.ts";
 
 export type Mode = "play" | "speak" | "sing" | "bestiary" | "beatbox";
@@ -202,6 +202,8 @@ export const useStore = create<State>((set, get) => ({
     }
     // speech belongs to Speak: under a creature the human clock stops and it would resume later
     if (prev === "speak" || m === "bestiary") stopSpeaking();
+    // the listening link's English was for that visit: coming back, Speak is in the player's language
+    if (prev === "speak") useSpeech.setState({ openInEnglish: false });
     if ((prev === "bestiary") !== (m === "bestiary")) {
       // a sustain belongs to the voice it was started on
       set({ hold: false });

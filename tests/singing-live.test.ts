@@ -734,25 +734,21 @@ describe("voice presets (#184)", () => {
     st().setBody(MALE);
   });
 
-  test("the menu lists the lit chip's voices; Male 1 lights Male; a chip leaves a preset for its body's default voice", async () => {
+  test("Male 1 lights Male; a chip leaves a preset for its body's default voice", async () => {
     const { useStore } = await import("../src/ui/store.ts");
-    const { chooseBody, chooseVoice, voiceChoiceOf, voiceGroupOf, voicesFor } = await import("../src/ui/voices.ts");
+    const { chooseBody, chooseVoice, voiceChoiceOf, voiceGroupOf } = await import("../src/ui/voices.ts");
     const { PRESETS } = await import("../src/ui/body.ts");
     const st = () => useStore.getState();
     const now = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
-    const listed = () => voicesFor(st().body, now(), st().register).map((p) => p.id);
 
     chooseBody("male");
     chooseVoice("default");
-    expect(listed()).toEqual(["male1"]);
     chooseVoice("male1");
     expect(voiceGroupOf(st().body, now(), st().register)).toBe("male"); // on a female body
-    expect(listed()).toEqual(["male1"]);
-    // a knob turned on Male 1 keeps the Male chip lit and its voices listed
+    // a knob turned on Male 1 keeps the Male chip lit
     st().setSource({ breathiness: 0.3 });
     expect(now()).toBeNull();
     expect(voiceGroupOf(st().body, now(), st().register)).toBe("male");
-    expect(listed()).toEqual(["male1"]);
     // and the Male chip's Default voice is the male body, not Male 1's female one (review on #185)
     chooseVoice("default");
     expect(st().body).toEqual(PRESETS.male);
@@ -761,26 +757,51 @@ describe("voice presets (#184)", () => {
     expect(voiceGroupOf(st().body, now(), st().register)).toBe("male");
     chooseVoice("male1");
 
-    // to Female: her default voice, and her voices listed
+    // to Female: her default voice
     chooseBody("female");
     expect(now()).toBe("default");
     expect(st().register).toBeNull();
     expect(voiceGroupOf(st().body, now())).toBe("female");
-    expect(listed()).toEqual(["female1", "female2"]);
     chooseBody("child");
-    expect(listed()).toEqual(["child1"]);
 
     // a tone of your own stays across a chip
     st().setSource({ breathiness: 0.55 });
     chooseBody("male");
     expect(st().source.breathiness).toBe(0.55);
     expect(now()).toBeNull();
-    // a blend from the triangle lights no chip and lists its nearest body's voices
+    // a blend from the triangle lights no chip
     st().setBody({ female: 0.8, child: 0.1 });
     expect(voiceGroupOf(st().body, now())).toBeNull();
-    expect(listed()).toEqual(["female1", "female2"]);
 
     st().setBody(PRESETS.male);
+    chooseVoice("default");
+  });
+
+  test("California is the default voice with Speak's reading on, across the body chips; any other voice turns it off", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { useSpeech } = await import("../src/ui/speech.ts");
+    const { chooseBody, chooseVoice, voiceChoiceOf } = await import("../src/ui/voices.ts");
+    const { PRESETS } = await import("../src/ui/body.ts");
+    const st = () => useStore.getState();
+    const now = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
+    const on = () => useSpeech.getState().california;
+
+    // from a preset: its tone, tract and register go
+    chooseVoice("male1");
+    expect(on()).toBe(false);
+    chooseVoice("california");
+    expect(on()).toBe(true);
+    expect(st().body).toEqual(PRESETS.male);
+    expect(now()).toBe("default");
+    chooseBody("female");
+    expect(on()).toBe(true);
+    expect(st().body).toEqual(PRESETS.female);
+    for (const other of ["default", "female2"]) {
+      chooseVoice("california");
+      chooseVoice(other);
+      expect(on()).toBe(false);
+    }
+    chooseBody("male");
     chooseVoice("default");
   });
 

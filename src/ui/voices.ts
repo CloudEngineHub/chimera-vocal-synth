@@ -2,13 +2,16 @@
  * Voice presets: a body (with its tract's length and the register it sings in) and the tone
  * controls the app already has (Pressed, Breathy, Bright, Rough, the vibrato's rate and Sing's
  * vibrato depth), set together from one menu. They are everyday voices to pick from, not
- * imitations of anyone (#184).
+ * imitations of anyone (#184). California is in the same menu but is a reading, not a body or a
+ * tone: how Speak says English text (docs/california.md), on whichever body is chosen.
  */
 import { DEFAULT_SOURCE, type VoiceSource } from "../wasm/engine.ts";
+import { inPlugin } from "../audio/pluginBridge.ts";
 import type { BodyName } from "../worklet/protocol.ts";
-import { nearestBody, presetOf, PRESETS, sameBody, tractLength, type BodyMix } from "./body.ts";
+import { presetOf, PRESETS, sameBody, tractLength, type BodyMix } from "./body.ts";
 import { useStore } from "./store.ts";
 import { DEFAULT_VIBRATO, useSing } from "./singing.ts";
+import { useSpeech } from "./speech.ts";
 
 /** The source values a preset sets; the rest (pitch, breath pressure, glide, fry) stay as they are. */
 export type PresetTone = Pick<VoiceSource, "tension" | "breathiness" | "brightness" | "roughness" | "vibratoRate">;
@@ -18,7 +21,7 @@ export interface VoicePreset {
   label: string;
   /** the body chip it is listed under (Male 1 sings on a female body, but it is a male voice) */
   group: BodyName;
-  /** what it is made of, in a line under the menu */
+  /** what it is made of: the menu's tooltip */
   note: string;
   body: BodyMix;
   /** the register it sings in, when it isn't its body's own */
@@ -90,9 +93,10 @@ export const VOICE_PRESETS: readonly VoicePreset[] = [
 /** The menu's entries: the body's own tone first, then the presets. */
 export type VoiceChoice = "default" | (typeof VOICE_PRESETS)[number]["id"];
 
-/** What the menu's line says of each choice, and of a voice changed by hand (Custom). */
-export const DEFAULT_NOTE = "The app's own tone on the body above";
+/** What the menu's tooltip says of each choice, and of a voice changed by hand (Custom). */
+export const DEFAULT_NOTE = "The app's own tone, on the body chosen";
 export const CUSTOM_NOTE = "Changed by hand · pick a voice to start again";
+export const CALIFORNIA_NOTE = "American accent · any body";
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 const sameTone = (s: PresetTone, t: PresetTone) => TONE_KEYS.every((k) => near(s[k], t[k]));
@@ -118,12 +122,6 @@ export function voiceGroupOf(body: BodyMix, choice: VoiceChoice | null, register
   return VOICE_PRESETS.find((p) => p.id === choice)?.group ?? register ?? presetOf(body);
 }
 
-/** The voices the menu lists: the lit chip's (a blend's nearest body's). */
-export function voicesFor(body: BodyMix, choice: VoiceChoice | null, register: BodyName | null = null): VoicePreset[] {
-  const group = voiceGroupOf(body, choice, register) ?? nearestBody(body);
-  return VOICE_PRESETS.filter((p) => p.group === group);
-}
-
 /**
  * A body chip: that body, in its own register and tract. Leaving a preset goes to the new body's
  * default voice (another body's preset tone would read as Custom); a tone of your own stays.
@@ -140,8 +138,13 @@ export function chooseBody(name: BodyName): void {
  * the body or register changes); "default" puts the tone and vibrato back on the body chosen,
  * at its own tract length and register. Under a register a preset left (Male 1 sings on a female
  * body), the body chosen is that register's: the Male chip's Default voice is the male body.
+ * "california" is the default voice with Speak's California reading on; any other voice turns it
+ * off. In the plugin the tone is the host's parameters, so only the reading changes.
  */
-export function chooseVoice(id: VoiceChoice): void {
+export function chooseVoice(id: VoiceChoice | "california"): void {
+  const california = id === "california";
+  if (useSpeech.getState().california !== california) useSpeech.getState().edit({ california });
+  if (inPlugin) return;
   const p = VOICE_PRESETS.find((v) => v.id === id);
   const st = useStore.getState();
   const body = p ? p.body : st.register ? PRESETS[st.register] : { female: st.body.female, child: st.body.child };
