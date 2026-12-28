@@ -734,25 +734,21 @@ describe("voice presets (#184)", () => {
     st().setBody(MALE);
   });
 
-  test("the menu lists the lit chip's voices; Male 1 lights Male; a chip leaves a preset for its body's default voice", async () => {
+  test("Male 1 lights Male; a chip leaves a preset for its body's default voice", async () => {
     const { useStore } = await import("../src/ui/store.ts");
-    const { chooseBody, chooseVoice, voiceChoiceOf, voiceGroupOf, voicesFor } = await import("../src/ui/voices.ts");
+    const { chooseBody, chooseVoice, voiceChoiceOf, voiceGroupOf } = await import("../src/ui/voices.ts");
     const { PRESETS } = await import("../src/ui/body.ts");
     const st = () => useStore.getState();
     const now = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
-    const listed = () => voicesFor(st().body, now(), st().register).map((p) => p.id);
 
     chooseBody("male");
     chooseVoice("default");
-    expect(listed()).toEqual(["male1"]);
     chooseVoice("male1");
     expect(voiceGroupOf(st().body, now(), st().register)).toBe("male"); // on a female body
-    expect(listed()).toEqual(["male1"]);
-    // a knob turned on Male 1 keeps the Male chip lit and its voices listed
+    // a knob turned on Male 1 keeps the Male chip lit
     st().setSource({ breathiness: 0.3 });
     expect(now()).toBeNull();
     expect(voiceGroupOf(st().body, now(), st().register)).toBe("male");
-    expect(listed()).toEqual(["male1"]);
     // and the Male chip's Default voice is the male body, not Male 1's female one (review on #185)
     chooseVoice("default");
     expect(st().body).toEqual(PRESETS.male);
@@ -761,27 +757,94 @@ describe("voice presets (#184)", () => {
     expect(voiceGroupOf(st().body, now(), st().register)).toBe("male");
     chooseVoice("male1");
 
-    // to Female: her default voice, and her voices listed
+    // to Female: her default voice
     chooseBody("female");
     expect(now()).toBe("default");
     expect(st().register).toBeNull();
     expect(voiceGroupOf(st().body, now())).toBe("female");
-    expect(listed()).toEqual(["female1", "female2"]);
     chooseBody("child");
-    expect(listed()).toEqual(["child1"]);
 
     // a tone of your own stays across a chip
     st().setSource({ breathiness: 0.55 });
     chooseBody("male");
     expect(st().source.breathiness).toBe(0.55);
     expect(now()).toBeNull();
-    // a blend from the triangle lights no chip and lists its nearest body's voices
+    // a blend from the triangle lights no chip
     st().setBody({ female: 0.8, child: 0.1 });
     expect(voiceGroupOf(st().body, now())).toBeNull();
-    expect(listed()).toEqual(["female1", "female2"]);
 
     st().setBody(PRESETS.male);
     chooseVoice("default");
+  });
+
+  test("the Voice menu: California is an accent on the voice chosen, and changes nothing else", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { readAsEnglish, useSpeech } = await import("../src/ui/speech.ts");
+    const { chooseBody, chooseVoice, pickVoice, voiceChoiceOf, voiceMenu } = await import("../src/ui/voices.ts");
+    const { PRESETS } = await import("../src/ui/body.ts");
+    const st = () => useStore.getState();
+    const voice = () => ({ body: st().body, register: st().register, source: st().source, vibrato: useSing.getState().vibrato });
+    const choice = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
+    const menu = (offered = true, speak = true) => voiceMenu({ choice: choice(), california: useSpeech.getState().california, offered, speak });
+    const shown = (offered = true, speak = true) => {
+      const m = menu(offered, speak);
+      return m.options.find((o) => o.value === m.value)!.label;
+    };
+    const voices = ["default", "male1", "female1", "female2", "child1", "california"];
+
+    // every voice is listed whichever body is chosen, a blend and a changed tone included
+    for (const body of ["male", "female", "child"] as const) {
+      chooseBody(body);
+      expect(menu().options.map((o) => o.value)).toEqual(voices);
+    }
+    st().setBody({ female: 0.8, child: 0.1 });
+    st().setSource({ breathiness: 0.55 });
+    expect(menu().options.map((o) => o.value)).toEqual([...voices, "custom"]);
+    chooseVoice("default");
+
+    // on every voice: the accent goes on and off without touching it, and the menu names both
+    for (const [id, label] of [["male1", "California · Male 1"], ["female1", "California · Female 1"], ["child1", "California · Child 1"], ["default", "California"]] as const) {
+      pickVoice(id, true);
+      const before = voice();
+      pickVoice("california", true);
+      expect(voice()).toEqual(before);
+      expect(shown()).toBe(label);
+      pickVoice(id, true);
+      expect(useSpeech.getState().california).toBe(false);
+      expect(voice()).toEqual(before);
+      // Sing and Play show, and change, the voice alone
+      pickVoice("california", true);
+      expect(menu(false, false).value).toBe(id);
+      pickVoice("female2", false);
+      expect(shown()).toBe("California · Female 2");
+    }
+
+    // a tone of your own isn't hidden, and Custom takes the accent off it
+    pickVoice("california", true);
+    st().setSource({ breathiness: 0.55 });
+    expect(shown()).toBe("California · Custom");
+    expect(menu().options.at(-1)).toEqual({ value: "custom", label: "Custom", disabled: false });
+    pickVoice("custom", true);
+    expect(shown()).toBe("Custom");
+    expect(st().source.breathiness).toBe(0.55);
+    // and a body chip leaves a preset without leaving the accent
+    pickVoice("female1", true);
+    pickVoice("california", true);
+    chooseBody("male");
+    expect(st().body).toEqual(PRESETS.male);
+    expect(shown()).toBe("California");
+
+    // it is offered only for what it reads
+    expect(menu(false).options.find((o) => o.value === "california")).toEqual({ value: "california", label: "California (English only)", disabled: true });
+    expect(menu(false).value).toBe("default");
+    expect(readAsEnglish("The blue bag.", "en", false)).toBe(true);
+    expect(readAsEnglish("", "en", false)).toBe(true);
+    expect(readAsEnglish("The blue bag.", "tr", false)).toBe(false);
+    expect(readAsEnglish("ðə bˈlu bˈæɡ", "en", true)).toBe(false);
+    expect(readAsEnglish("Say 你好 to them.", "en", false)).toBe(false);
+    expect(readAsEnglish("nǐ hǎo", "en", false)).toBe(false);
+
+    pickVoice("default", true);
   });
 
   test("a demo song follows the register, not the body", async () => {

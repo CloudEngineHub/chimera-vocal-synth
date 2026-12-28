@@ -1,7 +1,8 @@
 # California English
 
 Open **Speak**, choose **EN** and type “We could grab coffee on the way home.”
-Press **Speak**. Choose **California** and play it again.
+Press **Speak**. Choose **California** in the **Voice** menu, beside Male / Female / Child, and
+play it again. It is an accent on the voice you have, a preset included.
 Keep the body, pitch and rate the same for a fair comparison. To open straight
 on that example, add `?voice=california` to the app URL. The shortcut starts
 with the female body and waits for a click to make sound.
@@ -22,8 +23,8 @@ The samples used for comparison never enter the synthesizer.
 | The store's still open. I think it's still open. It's still open? | A fall, a small late rise, then a longer, larger question rise. |
 | We've been here half an hour. Can we go? | The lips have to meet for B after V. Watch the side view at a slower rate. |
 
-The browser and [plugin](plugin.md) default to the **CHIMERA** voice, and the CLI
-to `--dialect original`, the same voice. Older plugin
+The browser and [plugin](plugin.md) start without the accent, and the CLI
+with `--dialect original`, the same reading. Older plugin
 projects load that way too. The shortcut opens one English preview without
 changing a saved song's language. IPA, lyrics and other languages keep their
 own pronunciation and timing, and on the website English text with Chinese characters in it is read

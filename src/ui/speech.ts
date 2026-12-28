@@ -23,7 +23,7 @@ interface SpeechState {
   ipa: boolean;
   /** Only applies to English text, never the IPA pad or songs. */
   california: boolean;
-  /** A direct listening link opens Speak in English once, even over a saved song in another language. */
+  /** A direct listening link opens Speak in English, even over a saved song in another language, until a language is picked or Speak is left. */
   openInEnglish: boolean;
   rate: number;
   /** in the plugin: the lines a note says, and the next one */
@@ -50,6 +50,14 @@ export const useSpeech = create<SpeechState>((set) => ({
     engine.pluginSpeechCursor(i);
   },
 }));
+
+/**
+ * Whether all of the text is read as English, so California applies: not IPA, not another language's
+ * chip, and in the browser no Mandarin in it (the plugin's Rust reads such text as English).
+ */
+export function readAsEnglish(text: string, lang: Lang, ipa: boolean): boolean {
+  return !ipa && lang === "en" && (inPlugin || !isMandarinText(text, lang));
+}
 
 export interface SpokenPlan {
   plan: Plan;
@@ -130,7 +138,7 @@ export async function speakText(text: string, o: { ipa: boolean; california?: bo
     // stopped or replaced while the dictionaries loaded (the first time, a download)
     if (token !== speakToken) return null;
     // California reads English text on its own; text with Mandarin in it keeps the mixed reader
-    if (o.california && lang === "en" && !mandarin) {
+    if (o.california && readAsEnglish(text, lang, o.ipa)) {
       const [spoken, plan] = g2p.readCalifornia(text, { body: o.body, f0: o.f0, rate: o.rate, t0: 0 });
       return spoken.length ? playPlan(spoken, plan) : null;
     }

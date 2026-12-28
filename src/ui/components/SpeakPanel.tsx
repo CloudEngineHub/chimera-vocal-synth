@@ -5,7 +5,7 @@ import { useSing } from "../singing.ts";
 import { speakText, speakPhrases, stopSpeaking, onPlan, currentPlan, spokenWordNow, speakingNow, useSpeech } from "../speech.ts";
 import { mouthWords } from "../mouthWords.ts";
 import { tokenizeIpa, type DialectPreset, type Lang } from "../../wasm/engine.ts";
-import { Menu, Segmented, Slider } from "./Controls.tsx";
+import { Menu, Slider } from "./Controls.tsx";
 import { Chip, Screen } from "./Screen.tsx";
 import { LangPick } from "./LangPick.tsx";
 import { ActionBar, PrimaryButton } from "./ActionBar.tsx";
@@ -178,7 +178,7 @@ export function SpeakRight() {
   const setLang = useSing((s) => s.setLang);
   const dialect = useSing((s) => s.dialect);
   const setDialect = useSing((s) => s.setDialect);
-  const [preview, setPreview] = useState(() => useSpeech.getState().openInEnglish);
+  const preview = useSpeech((s) => s.openInEnglish);
   const lang = preview ? "en" : songLang;
   // kept in a store, so the plugin saves them with the project and reads them on the audio thread
   const { text, ipa, california, rate, edit } = useSpeech();
@@ -193,12 +193,7 @@ export function SpeakRight() {
   // in the browser each visit starts afresh, on the first example of the words' language (the
   // plugin's box is the project's, so it stays)
   useEffect(() => {
-    if (!inPlugin) {
-      // Returning from Sing must honour the player's language even when
-      // the page was opened with the California shortcut.
-      if (preview) useSpeech.setState({ openInEnglish: false });
-      edit({ text: preview ? CALIFORNIA_EXAMPLE : EXAMPLES[lang][0], ipa: false, rate: 1 });
-    }
+    if (!inPlugin) edit({ text: preview ? CALIFORNIA_EXAMPLE : EXAMPLES[lang][0], ipa: false, rate: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // in IPA mode: the symbols in the box that the voice will not say, updated as the text changes
@@ -231,10 +226,16 @@ export function SpeakRight() {
   const pickLang = (l: Lang) => {
     if (l === lang && !ipa) return;
     if (l !== lang && EXAMPLES[lang].includes(text)) setText(EXAMPLES[l][0]);
-    setPreview(false);
+    useSpeech.setState({ openInEnglish: false });
     setLang(l);
     setIpa(false);
   };
+  // one more way to read the box, beside the languages: it lights instead of them
+  const ipaChip = (
+    <Chip on={ipa} onClick={() => setIpa(!ipa)} aria-label="Text is IPA" title="The text is IPA">
+      IPA
+    </Chip>
+  );
   const pickDialect = (d: DialectPreset) => setDialect(d);
 
   return (
@@ -253,49 +254,40 @@ export function SpeakRight() {
         <div className="act-slider">
           <Slider label="Rate" value={rate} min={0.5} max={1.8} onChange={setRate} format={(v) => `${v.toFixed(2)}×`} />
         </div>
-        {/* the plugin reads Latin script as English (other scripts by their own front ends) */}
-        {!inPlugin && <LangPick value={lang} onChange={pickLang} off={ipa} dialect={dialect} onDialectChange={pickDialect} />}
-        <Chip on={ipa} onClick={() => setIpa(!ipa)}>
-          Text is IPA
-        </Chip>
+        {/* the plugin reads all text as English */}
+        {inPlugin ? (
+          ipaChip
+        ) : (
+          <LangPick value={lang} onChange={pickLang} off={ipa} dialect={dialect} onDialectChange={pickDialect}>
+            {ipaChip}
+          </LangPick>
+        )}
       </ActionBar>
       <Screen className="s-say" label="What to say">
         <div className={`say${inPlugin ? " say-lined" : ""}`}>
-          <div className="say-row">
-            {!ipa && lang === "en" && (
-              <Segmented
-                label="English voice"
-                value={california ? "california" : "original"}
-                options={[{ value: "original", label: "CHIMERA" }, { value: "california", label: "California" }]}
-                onChange={(v) => edit({ california: v === "california" })}
-              />
-            )}
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void speak();
-                e.stopPropagation();
-              }}
-              rows={2}
-              spellCheck={!ipa}
-              lang={ipa ? undefined : lang}
-              aria-label={ipa ? "IPA to speak" : "Text to speak"}
-              placeholder={ipa ? "Type IPA, for example ˈhɛloʊ" : inPlugin ? "One line per note" : "Type something for the voice to say"}
-            />
-          </div>
-          <div className="say-row">
-            <div className="say-read">
-              <p className="transcription" aria-live="polite">
-                {trans ? `/${trans}/` : ""}
-              </p>
-              <div className="say-skipped" aria-live="polite">
-                {skipped.map((l) => (
-                  <p key={l.what}>
-                    {l.what}: <span className="say-skipped-sym">{l.symbols.join(" ")}</span>
-                  </p>
-                ))}
-              </div>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void speak();
+              e.stopPropagation();
+            }}
+            rows={2}
+            spellCheck={!ipa}
+            lang={ipa ? undefined : lang}
+            aria-label={ipa ? "IPA to speak" : "Text to speak"}
+            placeholder={ipa ? "Type IPA, for example ˈhɛloʊ" : inPlugin ? "One line per note" : "Type something for the voice to say"}
+          />
+          <div className="say-read">
+            <p className="transcription" aria-live="polite">
+              {trans ? `/${trans}/` : ""}
+            </p>
+            <div className="say-skipped" aria-live="polite">
+              {skipped.map((l) => (
+                <p key={l.what}>
+                  {l.what}: <span className="say-skipped-sym">{l.symbols.join(" ")}</span>
+                </p>
+              ))}
             </div>
           </div>
           {inPlugin && <Lines />}

@@ -2,13 +2,16 @@
  * Voice presets: a body (with its tract's length and the register it sings in) and the tone
  * controls the app already has (Pressed, Breathy, Bright, Rough, the vibrato's rate and Sing's
  * vibrato depth), set together from one menu. They are everyday voices to pick from, not
- * imitations of anyone (#184).
+ * imitations of anyone (#184). California is in the same menu but is a reading, not a body or a
+ * tone: the accent Speak says English text in (docs/california.md), on whichever voice is chosen.
  */
 import { DEFAULT_SOURCE, type VoiceSource } from "../wasm/engine.ts";
+import { inPlugin } from "../audio/pluginBridge.ts";
 import type { BodyName } from "../worklet/protocol.ts";
-import { nearestBody, presetOf, PRESETS, sameBody, tractLength, type BodyMix } from "./body.ts";
+import { presetOf, PRESETS, sameBody, tractLength, type BodyMix } from "./body.ts";
 import { useStore } from "./store.ts";
 import { DEFAULT_VIBRATO, useSing } from "./singing.ts";
+import { useSpeech } from "./speech.ts";
 
 /** The source values a preset sets; the rest (pitch, breath pressure, glide, fry) stay as they are. */
 export type PresetTone = Pick<VoiceSource, "tension" | "breathiness" | "brightness" | "roughness" | "vibratoRate">;
@@ -16,9 +19,9 @@ export type PresetTone = Pick<VoiceSource, "tension" | "breathiness" | "brightne
 export interface VoicePreset {
   id: string;
   label: string;
-  /** the body chip it is listed under (Male 1 sings on a female body, but it is a male voice) */
+  /** the body chip it lights (Male 1 sings on a female body, but it is a male voice) */
   group: BodyName;
-  /** what it is made of, in a line under the menu */
+  /** what it is made of: the menu's tooltip */
   note: string;
   body: BodyMix;
   /** the register it sings in, when it isn't its body's own */
@@ -90,9 +93,10 @@ export const VOICE_PRESETS: readonly VoicePreset[] = [
 /** The menu's entries: the body's own tone first, then the presets. */
 export type VoiceChoice = "default" | (typeof VOICE_PRESETS)[number]["id"];
 
-/** What the menu's line says of each choice, and of a voice changed by hand (Custom). */
-export const DEFAULT_NOTE = "The app's own tone on the body above";
-export const CUSTOM_NOTE = "Changed by hand · pick a voice to start again";
+/** What the menu's tooltip says of each choice, and of a voice changed by hand (Custom). */
+const DEFAULT_NOTE = "The app's own tone, on the body chosen";
+const CUSTOM_NOTE = "Changed by hand · pick a voice to start again";
+const CALIFORNIA_NOTE = "American accent";
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 const sameTone = (s: PresetTone, t: PresetTone) => TONE_KEYS.every((k) => near(s[k], t[k]));
@@ -116,12 +120,6 @@ export function voiceChoiceOf(body: BodyMix, register: BodyName | null, source: 
  */
 export function voiceGroupOf(body: BodyMix, choice: VoiceChoice | null, register: BodyName | null = null): BodyName | null {
   return VOICE_PRESETS.find((p) => p.id === choice)?.group ?? register ?? presetOf(body);
-}
-
-/** The voices the menu lists: the lit chip's (a blend's nearest body's). */
-export function voicesFor(body: BodyMix, choice: VoiceChoice | null, register: BodyName | null = null): VoicePreset[] {
-  const group = voiceGroupOf(body, choice, register) ?? nearestBody(body);
-  return VOICE_PRESETS.filter((p) => p.group === group);
 }
 
 /**
@@ -149,4 +147,44 @@ export function chooseVoice(id: VoiceChoice): void {
   if (!sameBody(st.body, body) || st.register !== register) st.setBody(body, register);
   useStore.getState().setSource(p ? p.tone : DEFAULT_TONE);
   useSing.getState().setVibrato(p ? p.vibrato : DEFAULT_VIBRATO);
+}
+
+/** What the Voice menu lists: the voices, the accent, and a voice changed by hand. */
+export type VoiceItem = VoiceChoice | "california" | "custom";
+
+/**
+ * The Voice menu: every voice, whichever body chip is lit (listing only the lit chip's hid most of
+ * them), then California. The accent is worn by a voice, so with it on the entry names both
+ * ("California · Female 1"); where Speak doesn't read California (`offered`) it is greyed out and
+ * the menu shows the voice alone. The plugin has no presets (its bridge carries no tract length or
+ * register), and its tone is the host's parameters.
+ */
+export function voiceMenu(o: { choice: VoiceChoice | null; california: boolean; offered: boolean; speak: boolean }): {
+  value: VoiceItem;
+  options: { value: VoiceItem; label: string; disabled?: boolean }[];
+  note: string;
+} {
+  const accent = o.california && o.offered;
+  const preset = VOICE_PRESETS.find((p) => p.id === o.choice);
+  const worn = o.choice === null ? "Custom" : preset?.label;
+  // the plugin's tone is the host's: its menu says nothing of it
+  const note = inPlugin ? "" : o.choice === null ? CUSTOM_NOTE : preset?.note ?? DEFAULT_NOTE;
+  const options: { value: VoiceItem; label: string; disabled?: boolean }[] = [
+    { value: "default", label: "Default voice" },
+    ...(inPlugin ? [] : VOICE_PRESETS.map((p) => ({ value: p.id, label: p.label }))),
+    { value: "california", label: !o.speak ? "California (Speak only)" : !o.offered ? "California (English only)" : worn ? `California · ${worn}` : "California", disabled: !o.offered },
+  ];
+  // with the accent on it is a way back to the same voice without it
+  if (o.choice === null) options.push({ value: "custom", label: "Custom", disabled: !accent });
+  return { value: accent ? "california" : o.choice ?? "custom", options, note: [accent && CALIFORNIA_NOTE, note].filter(Boolean).join(" · ") };
+}
+
+/**
+ * Pick from that menu. California only turns the accent on: the voice under it is Sing's and
+ * Play's too. A voice picked where the accent is offered turns it off; elsewhere the accent isn't
+ * on show, so Speak keeps it.
+ */
+export function pickVoice(item: VoiceItem, offered: boolean): void {
+  if (offered) useSpeech.getState().edit({ california: item === "california" });
+  if (item !== "california" && item !== "custom" && !inPlugin) chooseVoice(item);
 }

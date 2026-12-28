@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { type DialectPreset, type Lang } from "../../wasm/engine.ts";
 import { Menu } from "./Controls.tsx";
 import { Chip } from "./Screen.tsx";
@@ -15,8 +16,8 @@ const DIALECT_LABELS: { value: DialectPreset; label: string }[] = [
   { value: "castellano", label: "Castellano" },
 ];
 
-/** The language typed words are read in: language chips for a screen's tools. `off` lights none (IPA input). */
-export function LangPick(props: { value: Lang; onChange: (l: Lang) => void; off?: boolean; dialect?: DialectPreset; onDialectChange?: (d: DialectPreset) => void }) {
+/** The language typed words are read in: language chips for a screen's tools. `off` lights none (IPA input, whose own chip is the child). */
+export function LangPick(props: { value: Lang; onChange: (l: Lang) => void; off?: boolean; dialect?: DialectPreset; onDialectChange?: (d: DialectPreset) => void; children?: ReactNode }) {
   return (
     <div className="lang-pick" role="group" aria-label="Language">
       {LANGS.map((l) => (
@@ -24,6 +25,7 @@ export function LangPick(props: { value: Lang; onChange: (l: Lang) => void; off?
           {l.label}
         </Chip>
       ))}
+      {props.children}
       {!props.off && props.value === "es" && props.dialect && props.onDialectChange && (
         <Menu
           label="Accent"

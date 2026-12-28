@@ -1099,7 +1099,7 @@ body {
   text-shadow: var(--glow-blue);
 }
 
-/* the body: preset chips and the triangle between them; the voice below (or beside, if it fits) */
+/* the voice's menu, then the body: preset chips and the triangle between them */
 .body-control {
   display: flex;
   flex-wrap: wrap;
@@ -1108,22 +1108,30 @@ body {
   min-width: 0;
 }
 
-.body-row,
-.voice-row {
+.body-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
 }
 
-/* what the voice is made of: wraps beside the menu rather than pushing it on */
-.voice-note {
-  flex: 1 1 12em;
-  min-width: 0;
-  max-width: 24em;
-  font-size: 12px;
-  line-height: 1.3;
-  color: var(--label);
+/* one height for everything you press in the head's header */
+.left .body-control .segmented button,
+.left .body-control .menu {
+  box-sizing: border-box;
+  height: 30px;
+}
+.left .body-control .segmented button,
+.left .body-control .menu select {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* wide enough for every name ("California · Female 1"): a select is as wide as its longest option, which is longer
+   where California is greyed out, so the header would move between tabs */
+.left .body-control .menu select {
+  width: 15em;
 }
 
 .body-pad {
@@ -1243,8 +1251,7 @@ button.primary.large {
 /* the lit state says so in shape as well as colour: a small square before the label */
 .chip.on::before,
 .chip[aria-pressed="true"]::before,
-.enc-tab.on::before,
-.screen-tools .toggle input:checked + span::before {
+.enc-tab.on::before {
   content: "";
   display: inline-block;
   width: 5px;
@@ -1313,6 +1320,8 @@ button.primary.large {
   display: inline-flex;
   align-items: center;
   gap: 12px;
+  /* Speak and Sing keep their width as Stop, so the bar beside them stays still */
+  min-width: 120px;
   min-height: 44px;
   padding: 9px 24px 9px 18px;
   background: rgba(255, 179, 64, 0.08);
@@ -1368,6 +1377,7 @@ button.primary.large {
 }
 
 .act-call {
+  min-width: 0;
   min-height: 40px;
   padding: 8px 14px 8px 11px;
   gap: 8px;
@@ -1395,6 +1405,14 @@ button.primary.large {
 .act-slider {
   flex: 1 1 120px;
   max-width: 200px;
+}
+
+/* what sits beside the main button is one height */
+.act-row .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
 }
 
 .act-error {
@@ -1467,14 +1485,21 @@ button.primary.large {
   white-space: nowrap;
 }
 
-/* the body, in the head's header */
+/* the head's header: the voice and body at the left, the view options at the right, or under them
+   from the same left edge */
 .left .screen-head {
   align-items: center;
-  padding-top: 8px;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 10px;
+}
+
+.left .screen-tools {
+  margin-left: 0;
 }
 
 .left .body-control .segmented button {
-  padding: 2px 9px;
+  padding: 0 9px;
   font-size: 12px;
 }
 
@@ -1567,12 +1592,13 @@ button.primary.large {
   min-height: 420px;
 }
 
-/* view options as chips in the face screen's header */
+/* view options in the face screen's header: a quiet checklist, not chips, so the voice and the
+   body are what stands out there */
 .view-toggles {
   position: static;
   flex-direction: row;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 0 14px;
 }
 
 .screen-tools .toggle {
@@ -1588,13 +1614,31 @@ button.primary.large {
 }
 
 .screen-tools .toggle span {
-  border: 1px solid var(--line-strong);
-  padding: 4px 9px;
+  padding: 6px 0;
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--label);
   cursor: pointer;
+}
+
+/* the box is there on or off, so nothing moves when it fills */
+.screen-tools .toggle span::before {
+  content: "";
+  display: inline-block;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  margin: 0 6px 1px 0;
+  border: 1px solid var(--blue-mid);
+  vertical-align: middle;
+}
+
+.screen-tools .toggle input:checked + span::before {
+  /* the border fills it too: forced colours drop the background and the glow */
+  border: 4px solid var(--blue);
+  background: var(--blue);
+  box-shadow: 0 0 4px var(--blue);
 }
 
 .screen-tools .toggle span:hover {
@@ -1603,8 +1647,6 @@ button.primary.large {
 
 .screen-tools .toggle input:checked + span {
   color: var(--ink);
-  border-color: var(--blue);
-  text-shadow: var(--glow-blue);
 }
 
 .screen-tools .toggle input:focus-visible + span {
@@ -1946,6 +1988,50 @@ input[type="range"]::-moz-range-thumb {
   .left .screen-body {
     min-height: 118vw;
   }
+  /* the head's header: each row from edge to edge, and tall enough for a thumb */
+  .left .screen-head > *,
+  .left .body-control > * {
+    flex: 1 1 100%;
+  }
+  .left .body-row {
+    justify-content: space-between;
+  }
+  .left .body-control .menu select {
+    width: 100%;
+  }
+  .left .body-control .menu,
+  .left .body-control .segmented button {
+    height: 36px;
+  }
+  .view-toggles {
+    justify-content: space-between;
+    gap: 0 6px;
+    padding: 0;
+  }
+  /* Speak's settings, a row each, edge to edge like the rows above */
+  .right-speak .act-slider {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .right-speak .lang-pick {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+  .right-speak .lang-pick .chip {
+    flex: 1 1 auto;
+  }
+  .right-speak .lang-pick .menu,
+  .right-speak .act-row .lang-pick .menu select {
+    flex: 1 1 100%;
+  }
+  .screen-tools .toggle span {
+    padding: 9px 0;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+  }
+  .screen-tools .toggle span::before {
+    margin-right: 5px;
+  }
   .enc-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 10px;
@@ -1980,45 +2066,38 @@ input[type="range"]::-moz-range-thumb {
 .s-score { grid-area: score; }
 .s-chart { grid-area: chart; }
 
+/* the screen is the text box: its frame is the field's, and lights with the focus. Two lines of
+   words, and one kept for the transcription, so the screens below don't move at every Speak */
 .say {
-  padding: 6px 14px 10px;
-  display: grid;
-  grid-template-rows: auto auto;
-  gap: 8px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   overflow: hidden;
 }
 
-.say-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  min-width: 0;
-}
-
-/* Keep the two English readings side by side, including above the text on a phone. */
-.say-row .segmented {
-  flex: 0 0 auto;
-}
-
 .say textarea {
-  flex: 1;
-  min-width: 0;
-  height: 44px;
+  flex: none;
+  height: 48px;
+  min-height: 0;
   resize: none;
-  padding: 6px 10px;
-  font-size: 14px;
-  line-height: 1.35;
+  padding: 0;
+  border: 0;
+  font-size: 18px;
+  line-height: 24px;
+  color: var(--ink);
 }
 
 .say textarea:focus {
   outline: none;
-  border-color: var(--blue-dim);
-  box-shadow: 0 0 5px rgba(79, 182, 242, 0.25);
+  box-shadow: none;
+}
+
+.s-say:focus-within {
+  border-color: var(--blue);
 }
 
 .say .transcription {
-  flex: 1;
-  min-width: 0;
   margin: 0;
   color: var(--amber);
   font-size: 14px;
@@ -2031,7 +2110,7 @@ input[type="range"]::-moz-range-thumb {
 
 /* the transcription, and under it what IPA mode did not say */
 .say-read {
-  flex: 1;
+  flex: none;
   min-width: 0;
 }
 
@@ -2163,11 +2242,8 @@ input[type="range"]::-moz-range-thumb {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "act" "say" "chart" "score" "tube" "folds";
   }
-  .say-row {
-    flex-wrap: wrap;
-  }
-  .say .say-row textarea {
-    flex-basis: 100%;
+  .say {
+    min-height: 112px;
   }
   /* room to wrap here, rather than cut the transcription short */
   .say .transcription {
@@ -2198,7 +2274,7 @@ input[type="range"]::-moz-range-thumb {
   padding: 6px 14px 10px;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 8px;
+  gap: 5px;
 }
 
 /* as tall as the words: the song's button above took the room the old floor held empty */
@@ -2211,8 +2287,18 @@ input[type="range"]::-moz-range-thumb {
   height: auto;
   min-height: 30px;
   resize: none;
-  padding: 5px 10px;
-  font-size: 13px;
+  padding: 1px 0 4px;
+  border-width: 0 0 1px;
+  /* 16 px: iOS zooms the page into a smaller field */
+  font-size: 16px;
+  line-height: 18px;
+  color: var(--ink);
+}
+
+.lyrics textarea:focus {
+  outline: none;
+  box-shadow: none;
+  border-color: var(--blue);
 }
 
 .lyrics .syllables {
@@ -2307,10 +2393,6 @@ input[type="range"]::-moz-range-thumb {
   .right-sing {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "act" "lyrics" "keys" "voice" "roll" "spec";
-  }
-  /* 16 px: iOS zooms the page into any smaller field it focuses */
-  .lyrics textarea {
-    font-size: 16px;
   }
 }
 
@@ -2880,6 +2962,13 @@ html.in-browser .resize-grip {
 /* ---------- the plugin's spoken lines: one chip per line, cut short if it's long */
 .say-lined {
   gap: 4px;
+  padding: 8px 14px;
+}
+/* two lines still, in a window 800 px tall that can't scroll (at 18 px Speak was 5 px too tall) */
+.say-lined textarea {
+  height: 40px;
+  font-size: 16px;
+  line-height: 20px;
 }
 .say-lines {
   min-height: 26px;
@@ -2905,6 +2994,9 @@ html.in-browser .resize-grip {
 /* ---------- the action bar in the plugin: one row, and lower, since a window can't scroll */
 .in-plugin .act-row {
   flex-wrap: nowrap;
+}
+.in-plugin .act-row .chip {
+  min-height: 0;
 }
 .in-plugin .act-row > * {
   min-width: 0;

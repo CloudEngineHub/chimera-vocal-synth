@@ -23,7 +23,8 @@ import { BodyPad } from "./components/BodyPad.tsx";
 import { ResizeGrip } from "./components/ResizeGrip.tsx";
 import { presetOf, PRESETS } from "./body.ts";
 import { useSing } from "./singing.ts";
-import { chooseBody, chooseVoice, CUSTOM_NOTE, DEFAULT_NOTE, VOICE_PRESETS, voiceChoiceOf, voiceGroupOf, voicesFor, type VoiceChoice } from "./voices.ts";
+import { readAsEnglish, useSpeech } from "./speech.ts";
+import { chooseBody, pickVoice, voiceChoiceOf, voiceGroupOf, voiceMenu } from "./voices.ts";
 
 // three.js only loads when the 3D view is first shown
 const AnatomyView3D = lazy(() => import("./components/AnatomyView3D.tsx").then((m) => ({ default: m.AnatomyView3D })));
@@ -118,17 +119,18 @@ function ViewToggles() {
   return (
     <div className="view-toggles">
       {!bestiary && <Toggle label="3D" checked={view.threeD} onChange={(v) => setView({ threeD: v })} />}
-      <Toggle label="Sound pressure" checked={view.pressure} onChange={(v) => setView({ pressure: v })} />
+      <Toggle label="Pressure" title="Sound pressure along the airway" checked={view.pressure} onChange={(v) => setView({ pressure: v })} />
       {!bestiary && <Toggle label="Airflow" checked={view.particles} onChange={(v) => setView({ particles: v })} />}
-      <Toggle label={bestiary ? "Labels" : "Measurements"} checked={view.calipers} onChange={(v) => setView({ calipers: v })} />
+      <Toggle label={bestiary ? "Labels" : "Measure"} title={bestiary ? undefined : "Measurements on the head"} checked={view.calipers} onChange={(v) => setView({ calipers: v })} />
       {!bestiary && <Toggle label="Grid" checked={view.grid} onChange={(v) => setView({ grid: v })} />}
     </div>
   );
 }
 
 /**
- * The body, in the head's header: three presets and the triangle between them; below them, the
- * voice (web app only for now: the plugin keeps the body alone).
+ * The voice, in the head's header, then its body: three presets and the triangle between them (for
+ * the voice, the plugin's bridge carries no tract length or register, so there it has only Speak's
+ * two readings, on the Speak tab).
  */
 function BodyControl() {
   const body = useStore((s) => s.body);
@@ -136,10 +138,12 @@ function BodyControl() {
   const register = useStore((s) => s.register);
   const source = useStore((s) => s.source);
   const vibrato = useSing((s) => s.vibrato);
+  const speak = useStore((s) => s.mode === "speak");
   // in the plugin the chips are the body alone
   const lit = inPlugin ? presetOf(body) : voiceGroupOf(body, voiceChoiceOf(body, register, source, vibrato), register);
   return (
     <div className="body-control">
+      {(!inPlugin || speak) && <VoiceMenu />}
       <div className="body-row">
         <Segmented<BodyName>
           label="Body"
@@ -153,34 +157,23 @@ function BodyControl() {
         />
         <BodyPad />
       </div>
-      {!inPlugin && <VoiceRow />}
     </div>
   );
 }
 
-/**
- * The voice presets (#184): a body and its tone in one choice, with a line saying what the choice
- * is made of. It lists the lit chip's voices. Changed by hand (a tone control, the body), it says
- * Custom.
- */
-function VoiceRow() {
+/** The voices (#184) and Speak's accent, in one menu: what it lists and says is `voiceMenu`'s. */
+function VoiceMenu() {
   const body = useStore((s) => s.body);
   const register = useStore((s) => s.register);
   const source = useStore((s) => s.source);
   const vibrato = useSing((s) => s.vibrato);
-  const now = voiceChoiceOf(body, register, source, vibrato);
-  const options: { value: VoiceChoice | "custom"; label: string; disabled?: boolean }[] = [
-    { value: "default", label: "Default voice" },
-    ...voicesFor(body, now, register).map((p) => ({ value: p.id, label: p.label })),
-  ];
-  if (now === null) options.push({ value: "custom", label: "Custom", disabled: true });
-  const note = now === null ? CUSTOM_NOTE : now === "default" ? DEFAULT_NOTE : VOICE_PRESETS.find((p) => p.id === now)!.note;
-  return (
-    <div className="voice-row">
-      <Menu label="Voice" value={now ?? "custom"} options={options} onChange={(v) => v !== "custom" && chooseVoice(v)} />
-      <span className="voice-note">{note}</span>
-    </div>
-  );
+  const songLang = useSing((s) => s.lang);
+  const speak = useStore((s) => s.mode === "speak");
+  const { text, ipa, california, openInEnglish } = useSpeech();
+  const offered = speak && readAsEnglish(text, openInEnglish ? "en" : songLang, ipa);
+  const choice = inPlugin ? "default" : voiceChoiceOf(body, register, source, vibrato);
+  const { value, options, note } = voiceMenu({ choice, california, offered, speak });
+  return <Menu label="Voice" title={note} value={value} options={options} onChange={(v) => pickVoice(v, offered)} />;
 }
 
 /** The tall left screen: the face (or the creature) with its overlays. No title: it shows itself. */
