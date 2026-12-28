@@ -19,15 +19,17 @@ import { neckTurns, Rig } from "./rig.ts";
 import { aimNeck } from "./aimNeck.ts";
 import { RigView } from "./view.ts";
 import type { Nerves, NerveView, NerveLook } from "./nerves.ts";
+import type { Muscles, MuscleView } from "./muscles.ts";
 
 const rigBytes = fetch(rigUrl).then((res) => res.arrayBuffer());
 await initChimera();
 // These modules read the engine's tables when imported.
-const [{ wearHead, HEAD_LOOKS, HEAD_LOOK }, { VoiceModel }, { REST_ARTIC }, nervesModule, speech, bytes] = await Promise.all([
+const [{ wearHead, HEAD_LOOKS, HEAD_LOOK }, { VoiceModel }, { REST_ARTIC }, nervesModule, musclesModule, speech, bytes] = await Promise.all([
   import("./head.ts"),
   import("../ui/analysis.ts"),
   import("../ui/render/anatomy3d.ts"),
   import("./nerves.ts"),
+  import("./muscles.ts"),
   import("../ui/speech.ts"),
   rigBytes,
 ]);
@@ -55,6 +57,7 @@ composer.addPass(new OutputPass());
 
 const NERVE_LOOKS = { function: "by function", xray: "x-ray by depth", signal: "signal" };
 const isNerveLook = (look: string): look is NerveLook => Object.hasOwn(NERVE_LOOKS, look);
+const MUSCLE_LOOK = "muscles";
 const SETTINGS_KEY = "chimera-rig-playground";
 const SPACING = 60;
 const clamp = THREE.MathUtils.clamp;
@@ -100,7 +103,7 @@ function jointGroups(p: Pose): { label: string; angles: Angles; ranges: Ranges; 
 
 function figureState(saved?: Partial<FigureState> | null): FigureState {
   const voice = saved?.voice && Object.hasOwn(BODIES, saved.voice) ? saved.voice : "male";
-  const look = saved?.look && (Object.hasOwn(HEAD_LOOKS, saved.look) || isNerveLook(saved.look)) ? saved.look : HEAD_LOOK;
+  const look = saved?.look && (Object.hasOwn(HEAD_LOOKS, saved.look) || isNerveLook(saved.look) || saved.look === MUSCLE_LOOK) ? saved.look : HEAD_LOOK;
   const p = neutral();
   const stored = jointGroups(pose(saved?.pose ?? {}));
   jointGroups(p).forEach(({ angles, ranges }, i) => {
@@ -121,7 +124,9 @@ class Figure {
   readonly floor: number;
   view: RigView | null = null;
   xray: NerveView | null = null;
+  chart: MuscleView | null = null;
   private nerves: Nerves | null = null;
+  private muscles: Muscles | null = null;
   private skinned: Float32Array | null = null;
   private posed: Pose | null = null;
   private rigMoved = true;
@@ -168,12 +173,30 @@ class Figure {
 
   setLook(look: string): void {
     this.state.look = look;
-    if (isNerveLook(look)) {
-      if (this.view) {
-        this.group.remove(this.view.group);
-        this.view.dispose();
-        this.view = this.skinned = null;
+    if (this.chart && look !== MUSCLE_LOOK) {
+      this.group.remove(this.chart.group);
+      this.chart.dispose();
+      this.chart = null;
+    }
+    if ((isNerveLook(look) || look === MUSCLE_LOOK) && this.view) {
+      this.group.remove(this.view.group);
+      this.view.dispose();
+      this.view = this.skinned = null;
+    }
+    if (look === MUSCLE_LOOK) {
+      if (this.xray) {
+        this.group.remove(this.xray.mesh);
+        this.xray.dispose();
+        this.xray = null;
       }
+      if (!this.chart) {
+        // Construction samples the neutral skin and leaves the rig neutral.
+        this.muscles ??= new musclesModule.Muscles(this.rig, this.head);
+        this.chart = new musclesModule.MuscleView(this.muscles);
+        this.group.add(this.chart.group);
+        this.posed = null;
+      }
+    } else if (isNerveLook(look)) {
       if (!this.xray) {
         // Construction samples the neutral skin and leaves the rig neutral.
         this.nerves ??= new nervesModule.Nerves(this.rig, this.head);
@@ -253,7 +276,11 @@ class Figure {
   }
 
   draw(dt: number, artic: HumanArtic, tele: TelemetryMessage | null): void {
-    if (this.xray) {
+    if (this.chart) {
+      this.chart.update(camera, artic, tele, dt, innerHeight);
+      // the face moves the muscles over it as the rig does
+      if (this.rigMoved || this.chart.faceMoved) this.chart.pose();
+    } else if (this.xray) {
       this.xray.signal = signal;
       this.xray.speed = speed;
       this.xray.update(camera, artic, tele, dt, innerHeight);
@@ -266,7 +293,8 @@ class Figure {
       this.view.update();
     }
     this.rigMoved = false;
-    // Both looks update the mounted head: NerveView.update calls RigHead.update itself.
+    // Every look updates the mounted head: NerveView.update and MuscleView.update call
+    // RigHead.update themselves.
     // Use the stage projection, since the head's private camera has a different FOV.
     const { head, model } = this.head;
     const frame = model.frame(artic);
@@ -281,6 +309,7 @@ class Figure {
     this.group.clear();
     this.view?.dispose();
     this.xray?.dispose();
+    this.chart?.dispose();
     this.head.dispose();
   }
 }
@@ -327,7 +356,7 @@ const button = (id: string) => el<HTMLButtonElement>(id);
 const options = (id: string, labels: string[]) => select(id).append(...labels.map((label) => new Option(label, label)));
 options("voice", Object.keys(BODIES));
 options("look", Object.keys(HEAD_LOOKS));
-select("look").append(...Object.entries(NERVE_LOOKS).map(([key, label]) => new Option(label, key)));
+select("look").append(...Object.entries(NERVE_LOOKS).map(([key, label]) => new Option(label, key)), new Option("muscle chart", MUSCLE_LOOK));
 options("preset", ["custom", ...Object.keys(PRESETS)]);
 select("preset").options[0].disabled = true;
 
@@ -799,13 +828,14 @@ renderer.setAnimationLoop((now) => {
   camera.updateMatrixWorld();
   wordsContext.clearRect(0, 0, innerWidth, innerHeight);
   if (activeSpeech?.planId != null && !speech.speakingNow()) activeSpeech = null;
-  let xrays = 0, nerveStrength = 0, nerveClose = 0;
+  let xrays = 0, charts = 0, nerveStrength = 0, nerveClose = 0;
   for (const f of figures) {
     f.updatePose(now, elapsed);
     const live = activeSpeech?.figure === f && activeSpeech.tele !== null;
     f.mouthBlend = clamp(f.mouthBlend + elapsed * (live ? 1 / 0.08 : -1 / 0.12), 0, 1);
     const { artic, tele } = articulation(f);
     f.draw(dt, artic, tele);
+    if (f.chart) charts++;
     if (f.xray) {
       xrays++;
       nerveStrength = Math.max(nerveStrength, f.state.look === "function" ? 0.3 : 0.45);
@@ -814,8 +844,10 @@ renderer.setAnimationLoop((now) => {
   }
   if (easing) refreshPose();
   // A single bloom pass affects everything. In a mixed stage, keep the wireframe threshold
-  // so the grid stays crisp and allow a little of the nerves' glow.
+  // so the grid stays crisp and allow a little of the nerves' glow. A stage with a muscle chart
+  // has none: the pass would make the chart glow too (beside nerves, its tendons went white).
   const nerveGlow = nerveStrength * (1 - 0.65 * nerveClose);
+  bloom.enabled = charts === 0;
   bloom.threshold = xrays === figures.length ? 0.3 : 0.7;
   bloom.radius = xrays === figures.length ? 0.35 : 0.3;
   bloom.strength = xrays === figures.length ? nerveGlow : xrays === 0 ? 0.25 : (0.25 + nerveGlow) / 2;

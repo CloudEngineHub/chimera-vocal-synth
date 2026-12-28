@@ -8,8 +8,8 @@ of its own. You pose it, skin it and draw it in your own three.js scene, frame b
 ## Rig playground
 
 Run `bun run dev` and open `/rig.html`. Add figures with **+** and select them with their chips or
-by clicking a figure. Drag the canvas to orbit. Choose a voice, pitch, size, wireframe or nerve
-look, mouth opening and pose for each figure. Type in the chat bar and press **Enter** to speak.
+by clicking a figure. Drag the canvas to orbit. Choose a voice, pitch, size, wireframe, nerve or
+muscle look, mouth opening and pose for each figure. Type in the chat bar and press **Enter** to speak.
 Spoken words appear at the speaker's lips and fly away, even with the controls hidden.
 **↑** in the empty bar recalls the last line. The selected figure speaks at its pitch, turning
 toward the camera over its pose or motion before returning to it and to the mouth slider. Open
@@ -26,7 +26,8 @@ again in recording mode. **Escape** leaves the field.
 
 The playground uses one bloom pass. The nerve glow uses the strongest nerve look and dims by the
 largest close-up amount so a nearby face stays legible. Mixed stages keep the wireframe threshold
-and radius and average the wireframe strength with the nerve glow.
+and radius and average the wireframe strength with the nerve glow. A stage with a muscle chart on
+it has no bloom: the pass covers the whole frame, and would make the chart glow too.
 
 ## Files
 
@@ -40,6 +41,7 @@ and radius and average the wireframe strength with the nerve glow.
 | `src/rig/body.rig.bin` | the mesh, skeleton and weights (generated: `bun tools/rig/gen-body.ts`, never edited) |
 | `src/rig/playground.ts`, `rig.html` | the dev playground (not in the app's build) |
 | `src/rig/nerves.ts` | the nerve x-ray: the body's nervous system as round lines, the head drawn to go with it |
+| `src/rig/muscles.ts`, `muscleLayout.ts` | the muscle chart: an écorché bound to the skin, and where each muscle is |
 
 ## Use
 
@@ -234,6 +236,67 @@ weakens as `view.close` (0 to 1) says the camera has come close to the face.
 `bun test tests/rig.test.ts` poses every preset and checks no nerve is pulled more than 2.5
 times (and 6 cm) longer than it was built, that nerves stay joined where they meet and twigs on
 their nerves, and that a parent's transform moves it all once.
+
+## The muscle chart
+
+Another way to show the body, for videos: an anatomy chart's écorché. Red muscle bellies with
+their fibres showing, white glossy tendons and aponeuroses, dark grooves between muscles, ivory
+bone where it lies under the skin, over dark deep muscle; the head's eyes, nose and lips in their
+own colours and the vocal tract faint inside. Try the **muscle chart** look in the playground.
+
+```ts
+import { Muscles, MuscleView } from "./src/rig/muscles.ts"; // after initChimera, as the head
+const head = wearHead(rig, model);                         // no RigView: the skin isn't drawn as a grid
+const muscles = new Muscles(rig, head);                    // about a second; leaves the rig at its neutral pose
+const view = new MuscleView(muscles);                      // it sets how the head is drawn
+scene.add(view.group, head.mount);                         // under the same parent
+
+// every frame
+rig.pose(p);                                               // if it moves (a motion: motion.pose(t))
+view.update(camera, artic, tele, dt, canvasHeightCss);     // in place of head.update: it calls it
+if (rigMoved || view.faceMoved) view.pose();               // the muscles where the skin and face are now
+```
+
+Render it without bloom: its tendons' highlights would glow.
+
+- **What's there:** 93 parts a side (muscles, tendons, bone). The trunk: pectoralis major, deltoid (three parts),
+  rectus abdominis (its tendinous intersections, the linea alba), external oblique and its
+  aponeurosis, serratus anterior, trapezius, latissimus dorsi and the thoracolumbar fascia,
+  infraspinatus, teres major, the gluteals; the neck: sternocleidomastoid, sternohyoid, splenius;
+  the arm: biceps and its aponeurosis, brachialis, triceps, brachioradialis, the forearm's flexors
+  and extensors, the wrist's retinacula, the tendons over the back of the hand, thenar and
+  hypothenar; the leg: tensor fasciae latae and the iliotibial band, sartorius, the quadriceps,
+  patella and its ligament, adductors and gracilis, hamstrings, gastrocnemius, soleus and the
+  Achilles tendon, tibialis anterior, the toes' extensors, peroneus, the ankle's retinacula; the
+  head: temporalis, masseter, frontalis, the galea, occipitalis, the rings round the eyes and lips,
+  zygomaticus, the lips' and chin's muscles. Bone shows at the sternum, clavicle, elbow, patella,
+  tibia and zygomatic arch. Laid out by eye to read as a muscle chart, not anatomy to rely on.
+- **Built on the skin:** each muscle is a quad grid (along its fibres, and across) lofted through
+  a few cross lines in a chart (`muscleLayout.ts`: the trunk's middle line, a limb's bones, the
+  crown, the face and the head's side seen straight on), and cast out onto the skin of the parts
+  it names (rays from a limb's bones only meet that limb's skin: a triceps cast onto the chest
+  tore when the arm rose). Each point keeps its skin triangle, barycentric weights and a height:
+  the belly raised, its edges tucked under so neighbours show a groove, tendons thin and flat.
+  The head's charts were laid out on the male voice's head; the female's and the child's are as
+  big but sit lower on the neck, so those charts move with the head (by where its eye is).
+- **Moving:** the points follow the skin itself: the rig skinned, the face's jaw, cheeks and lips
+  on top (`RigHead.face`), each point on its triangle's Phong-tessellated surface (the low-poly
+  facets don't show) and lifted along the normal. The view poses them again when the rig moves
+  or the face does (the articulation, or the cheeks' puff, which springs on by itself). The skin
+  is drawn too, pushed in 0.4 cm, as the deep muscle under the named ones. Lights are fixed to the
+  camera, so the chart stays lit as you orbit. The head's look is `CHART_HEAD` in `muscles.ts`.
+- **Cost:** built in 0.7 s (1.6 s cold) in Chromium here, for each chart on the stage (when its
+  look is chosen, or the stage loads); a pose (50,000 points) takes 2.4 ms.
+- **Not yet:** the muscles stretch as the skin does, so they strain where it does (the front of
+  the armpit with the arms forward, the crotch in the splits); no muscle bulges as it contracts;
+  the hand's fingers and the sole aren't covered; the head's grid isn't quite mirror-symmetric,
+  so the face's muscles are a few mm off mirrored.
+
+`bun test tests/rig.test.ts` poses every preset and checks no muscle edge stretches more than
+2.5 times as much as the skin under it does (2.5 times its length where the skin doesn't
+stretch), every point stays within 2 cm of its skin, the two sides mirror at neutral, a parent's
+transform moves it all once, every voice gets every muscle with the face's moving with the jaw
+while the crown's don't, and the cheeks' puff moves the face's muscles until it settles.
 
 ## Provenance
 
