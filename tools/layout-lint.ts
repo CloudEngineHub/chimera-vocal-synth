@@ -440,7 +440,7 @@ async function main() {
       await mode("play");
       await page.getByRole("button", { name: /^Breathe$/ }).click();
     }
-    await page.waitForSelector(".load", { timeout: 15000 });
+    await page.waitForSelector(".load", { state: "attached", timeout: 15000 }); // hidden on a phone
     if (!plugin) await page.getByRole("button", { name: /^Stop$/ }).click();
     for (const m of modes) {
       await mode(m);
