@@ -10,7 +10,7 @@ export function WordsField(props: { value: string; onChange: (v: string) => void
   const box = useRef<HTMLTextAreaElement>(null);
   const clear = () => {
     box.current?.focus();
-    box.current?.select();
+    box.current?.setSelectionRange(0, value.length);
     // as if deleted by hand, so undo brings the words back
     document.execCommand("delete");
     // where that did nothing, whatever it answered

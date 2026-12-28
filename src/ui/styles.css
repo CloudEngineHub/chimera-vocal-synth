@@ -2171,6 +2171,9 @@ input[type="range"]::-moz-range-thumb {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr) 40px;
   cursor: text;
+  /* a phone on its side must not enlarge the words but not their copy */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   background: rgba(79, 182, 242, 0.07);
   border: 1px solid var(--blue);
 }
@@ -2215,13 +2218,20 @@ input[type="range"]::-moz-range-thumb {
   scrollbar-color: var(--blue-dim) transparent;
 }
 
+/* iOS insets a textarea's text by 3 px, whatever its padding: the copy has to wrap where it does */
+@supports (-webkit-touch-callout: none) {
+  .words-field::after {
+    padding: 0 3px;
+  }
+}
+
 .words-field textarea:focus {
   outline: none;
   box-shadow: none;
 }
 
 .words-field:focus-within {
-  outline: 1px solid var(--blue);
+  outline: 2px solid var(--blue);
   box-shadow: 0 0 10px rgba(79, 182, 242, 0.45);
 }
 
@@ -2251,31 +2261,24 @@ input[type="range"]::-moz-range-thumb {
   color: var(--white);
 }
 
-/* how the words were read, or what IPA mode won't say: one line, kept while empty */
+/* how the words were read, or what IPA mode won't say: one line, kept while empty; a longer one
+   scrolls sideways (no ellipsis: Chrome keeps it, and hides the rest, when scrolled) */
 .say-read {
   flex: none;
-  display: flex;
   height: 20px;
   line-height: 20px;
-  white-space: nowrap;
+}
+
+.transcription,
+.say-skipped {
   overflow-x: auto;
   overflow-y: hidden;
+  white-space: nowrap;
   scrollbar-width: none;
 }
 
-/* it fades where there's more, and scrolls clear of the fade */
-.say-read {
-  mask-image: linear-gradient(to left, transparent, #000 24px);
-}
-.say-read::after {
-  content: "";
-  flex: 0 0 24px;
-}
-.say-read > * {
-  flex: none;
-}
-
-.say-read::-webkit-scrollbar {
+.transcription::-webkit-scrollbar,
+.say-skipped::-webkit-scrollbar {
   display: none;
 }
 
@@ -2287,13 +2290,9 @@ input[type="range"]::-moz-range-thumb {
   text-shadow: 0 0 2px rgba(255, 179, 64, 0.6);
 }
 
-.say-skipped {
-  display: flex;
-  gap: 16px;
-}
-
 .say-skipped p {
-  margin: 0;
+  display: inline;
+  margin: 0 16px 0 0;
   font-size: 13px;
   color: var(--text-dim);
 }
@@ -2422,6 +2421,17 @@ input[type="range"]::-moz-range-thumb {
   .words-field {
     --least: 3;
     --most: 7;
+    grid-template-columns: 24px minmax(0, 1fr) 32px;
+  }
+  .words-prompt {
+    padding-left: 8px;
+  }
+  .right-speak .act-row > .menu {
+    flex: 1 1 110px;
+    min-width: 0;
+  }
+  .right-speak .act-row > .menu select {
+    width: 100%;
   }
 }
 
@@ -2457,13 +2467,38 @@ input[type="range"]::-moz-range-thumb {
   padding: 2px 12px 8px;
 }
 
+.syl-rows {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.to-start {
+  flex: none;
+  min-width: 34px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* a bar, and a triangle pointing at it */
+.start-icon {
+  width: 12px;
+  height: 10px;
+  background: currentcolor;
+  clip-path: polygon(0 0, 16% 0, 16% 50%, 100% 0, 100% 100%, 16% 50%, 16% 100%, 0 100%);
+}
+
 .lyrics .syllables {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
   gap: 4px 0;
   /* two rows */
-  flex: none;
+  flex: 1 1 0;
+  min-width: 0;
   height: 54px;
   min-height: 0;
   overflow-y: auto;
@@ -2583,19 +2618,13 @@ input[type="range"]::-moz-range-thumb {
   .right-sing .act-row > .chip {
     flex: 1 1 auto;
   }
-  .right-speak .act-row > .menu {
-    flex: 1 1 110px;
-    min-width: 0;
-  }
-  .right-speak .act-row > .menu select {
-    width: 100%;
-  }
   .right-sing .lang-pick {
     flex: 1 1 auto;
     flex-wrap: wrap;
   }
   .right-sing .lang-pick .chip,
-  .right-sing .lang-pick .menu {
+  .right-sing .lang-pick .menu,
+  .right-sing .lang-pick .menu select {
     flex: 1 1 auto;
   }
 }
@@ -3182,9 +3211,8 @@ html.in-browser .resize-grip {
 .in-plugin .words-field {
   --line: 20px;
   --pad: 5px;
-}
-.in-plugin .words-field::after {
-  height: calc(2 * var(--line) + 2 * var(--pad));
+  --least: 2;
+  --most: 2;
 }
 .in-plugin .words-field textarea,
 .in-plugin .words-field::after {

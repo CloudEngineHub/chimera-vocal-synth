@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { skippedLines } from "../skipped.ts";
 import { useStore } from "../store.ts";
 import { useSing } from "../singing.ts";
@@ -200,6 +200,12 @@ export function SpeakRight() {
   // in IPA mode: the symbols in the box that the voice will not say, updated as the text changes
   const skipped = useMemo(() => (ipa ? skippedLines(text) : []), [ipa, text]);
 
+  // the line of how it's read starts at its start, wherever the last one was left scrolled
+  const reading = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (reading.current) reading.current.scrollLeft = 0;
+  }, [trans]);
+
   const speak = async () => {
     // the plugin says the next line, as a note would
     if (inPlugin) return engine.pluginSpeak();
@@ -252,7 +258,7 @@ export function SpeakRight() {
       />
       {/* one line, however much there is to read: it scrolls sideways, and the button under it stays put */}
       <div className="say-read">
-        <p className="transcription" aria-live="polite">
+        <p ref={reading} className="transcription" aria-live="polite" title={trans || undefined}>
           {trans && !skipped.length ? `/${trans}/` : ""}
         </p>
         <div className="say-skipped" aria-live="polite">

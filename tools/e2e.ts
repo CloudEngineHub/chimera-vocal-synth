@@ -124,10 +124,14 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   const at = async (sel: string) => Math.round((await page.locator(sel).boundingBox())!.y + (await page.evaluate(() => scrollY)));
   const hidden = () => page.locator(".words-field textarea").evaluate((t) => t.scrollHeight - t.clientHeight);
   const spots = new Set<number>();
-  for (const v of await examples.locator("option:not([disabled])").evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value))) {
-    await examples.selectOption(v);
-    spots.add(await at(".act-primary"));
-    if (await hidden()) errors.push(`[${tag}] the text box hides part of "${v}"`);
+  // (Spanish's accent menu comes under the button, so it doesn't count)
+  for (const l of ["Turkish", "Spanish", "Finnish", "English"]) {
+    await page.locator(".right-speak").getByRole("button", { name: l }).click();
+    for (const v of await examples.locator("option:not([disabled])").evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value))) {
+      await examples.selectOption(v);
+      spots.add(await at(".act-primary"));
+      if (await hidden()) errors.push(`[${tag}] the text box hides part of "${v}"`);
+    }
   }
   const unsaid = await page.locator(".transcription").textContent();
   await page.locator(".act-primary").click();
@@ -165,6 +169,29 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   const marked = await inView();
   logs.push(`[${tag}] a longer song: the lyrics box ${short_} → ${longer} → ${longest} px, syllables ${two} px, the marked one in view: ${marked}`);
   if (!marked) errors.push(`[${tag}] the next syllable is scrolled out of sight`);
+  // stopping a tune on the syllable marked for the keys moves no mark, and still brings it back into view
+  await lyricsBox.fill("a line of a long song\n".repeat(31).trim());
+  await page.locator(".act-primary").click();
+  await page.evaluate(async () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    for (let i = 0; i < 1500 && !document.querySelector(".syl")!.classList.contains("now"); i++) await wait(10);
+    await wait(50); // the page has followed it: now scroll away, and stop before the second syllable
+    document.querySelector(".syllables")!.scrollTop = 1000;
+    document.querySelector<HTMLElement>(".act-primary")!.click();
+  });
+  await page.waitForFunction(() => document.querySelector(".syl.next"));
+  await page.waitForTimeout(100);
+  if (!(await inView())) errors.push(`[${tag}] stopping the tune left the next syllable out of sight`);
+  // back to the start from far into the song, with a button that never scrolls away
+  await page.locator(".syl").nth(170).click();
+  await page.getByRole("button", { name: "From the start" }).click();
+  if ((await page.locator(".syl.next").evaluate((e) => e === document.querySelector(".syl"))) !== true || !(await inView())) errors.push(`[${tag}] From the start didn't show the first syllable`);
+  // Spanish's accent menu fills its frame
+  await page.locator(".right-sing").getByRole("button", { name: "Spanish" }).click();
+  const slack = await page.getByRole("combobox", { name: "Accent" }).evaluate((e) => Math.round(e.closest(".menu")!.getBoundingClientRect().width - e.getBoundingClientRect().width));
+  if (slack > 4) errors.push(`[${tag}] Sing's accent menu leaves ${slack} px of its frame dead`);
+  await page.locator(".right-sing").getByRole("button", { name: "English" }).click();
+  await page.locator(".syl").nth(170).click();
   // and stays in view at another width; and Tab passes all of them in one press
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 320, height: size.height });
@@ -177,7 +204,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   const along = await page.evaluate(() => [...document.querySelectorAll(".syl")].indexOf(document.activeElement!) - [...document.querySelectorAll(".syl")].indexOf(document.querySelector(".syl.next")!));
   await page.locator(".syl.next").focus();
   const stops: string[] = [];
-  for (let i = 0; i < 3 && !stops.includes("Sing"); i++) {
+  for (let i = 0; i < 2 && !stops.includes("Sing"); i++) {
     await page.keyboard.press("Tab");
     stops.push(await page.evaluate(() => document.activeElement!.textContent!.trim()));
   }

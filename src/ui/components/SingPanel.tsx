@@ -72,7 +72,7 @@ function Lyrics() {
   const at = demo ? sungAt : -1;
   const done = demo ? sungAt : cursor;
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => showMarked(list.current!), [done, syllables]);
+  useEffect(() => showMarked(list.current!), [demo, done, syllables]);
   useEffect(() => {
     // another width breaks the rows elsewhere (a phone turned on its side)
     const ro = new ResizeObserver(() => showMarked(list.current!));
@@ -91,28 +91,31 @@ function Lyrics() {
         placeholder="Type the words to sing"
         title="Sing sings these words to the tune, a line to each of its phrases. Each key sings the next syllable; hold a key while you press the next one to sing legato. A lone “-” between words holds a vowel over several notes; hyphens split a word your way (“ti-ger”)."
       />
-      <div ref={list} className="syllables" role="toolbar" onKeyDown={moveAlong} aria-label="Syllables. Each note sings the marked one; choose another to start there.">
-        {syllables.map((s, i) => (
-          <span key={i} className={`syl-wrap${s.wordEnd ? " word-end" : ""}`}>
-            <button
-              className={`syl${!demo && i === cursor ? " next" : ""}${i === at ? " now" : ""}${i < done ? " sung" : ""}${s.melisma ? " held" : ""}`}
-              tabIndex={i === stop ? 0 : -1}
-              onClick={() => setCursor(i)}
-              aria-current={!demo && i === cursor ? "step" : undefined}
-              title={s.melisma ? "Held vowel: carries the previous syllable onto this note" : `Sing from “${s.text}”`}
-            >
-              {s.text}
-            </button>
-            {s.phraseEnd && (
-              <span className="breath-mark" aria-label="breath">
-                ’
-              </span>
-            )}
-          </span>
-        ))}
-        {!syllables.length && <span className="dim">No words: the keys sing “ah”.</span>}
-        <Chip toggle={false} className="from-start" onClick={() => setCursor(0)} disabled={cursor === 0 && !demo}>
-          From the start
+      <div className="syl-rows">
+        <div ref={list} className="syllables" role="toolbar" onKeyDown={moveAlong} aria-label="Syllables. Each note sings the marked one; choose another to start there.">
+          {syllables.map((s, i) => (
+            <span key={i} className={`syl-wrap${s.wordEnd ? " word-end" : ""}`}>
+              <button
+                className={`syl${!demo && i === cursor ? " next" : ""}${i === at ? " now" : ""}${i < done ? " sung" : ""}${s.melisma ? " held" : ""}`}
+                tabIndex={i === stop ? 0 : -1}
+                onClick={() => setCursor(i)}
+                aria-current={!demo && i === cursor ? "step" : undefined}
+                title={s.melisma ? "Held vowel: carries the previous syllable onto this note" : `Sing from “${s.text}”`}
+              >
+                {s.text}
+              </button>
+              {s.phraseEnd && (
+                <span className="breath-mark" aria-label="breath">
+                  ’
+                </span>
+              )}
+            </span>
+          ))}
+          {!syllables.length && <span className="dim">No words: the keys sing “ah”.</span>}
+        </div>
+        {/* beside the rows, not at their end: that scrolls out of reach in a long song */}
+        <Chip toggle={false} className="to-start" onClick={() => setCursor(0)} disabled={cursor === 0 && !demo} aria-label="From the start" title="From the start">
+          <span className="start-icon" aria-hidden="true" />
         </Chip>
       </div>
     </div>
