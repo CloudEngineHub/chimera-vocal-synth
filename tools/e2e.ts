@@ -208,6 +208,15 @@ async function run(viewport: { width: number; height: number }, tag: string) {
     await page.keyboard.press("Tab");
     stops.push(await page.evaluate(() => document.activeElement!.textContent!.trim()));
   }
+  // from wherever the arrows left the focus, not back through the marked one
+  await page.locator(".syl.next").focus();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Tab");
+  if (await page.evaluate(() => document.activeElement!.classList.contains("syl"))) errors.push(`[${tag}] Tab from the first syllable went to another syllable`);
+  await page.locator(".syl.next").focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Tab");
+  if (await page.evaluate(() => document.activeElement!.classList.contains("syl"))) errors.push(`[${tag}] Shift+Tab from the last syllable went to another syllable`);
   if (along !== 1 || !stops.includes("Sing")) errors.push(`[${tag}] from the marked syllable → moved ${along}, and Tab went to ${stops.join(", ")}, not Sing`);
   await lyricsBox.fill(ownLyrics);
   await page.getByRole("radio", { name: "Speak" }).click();
@@ -227,6 +236,13 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   logs.push(`[${tag}] skipped-symbols notice: ${shown}`);
   if (!/Not said/.test(shown) || !shown.includes("˥") || !shown.includes("˩")) errors.push(`[${tag}] typing IPA with tone letters showed no notice naming them: "${shown}"`);
   await page.screenshot({ path: `${outDir}/${tag}-4-speak-skipped.png`, fullPage: true });
+  // a long notice scrolls sideways, and the next one starts at its start
+  const odd = (from: number) => Array.from({ length: 150 }, (_, i) => String.fromCodePoint(from + i)).join("");
+  await box_.fill(odd(0x4e00));
+  const scrolled = await notice.evaluate((e) => ((e.scrollLeft = 300), e.scrollLeft));
+  await box_.fill(odd(0x5e00));
+  const nextAt = await notice.evaluate((e) => e.scrollLeft);
+  if (!scrolled || nextAt) errors.push(`[${tag}] the skipped-symbols notice was scrolled ${scrolled} px, and the next one starts ${nextAt} px in`);
   await box_.fill("ˈhɛloʊ");
   if (await noticeText()) errors.push(`[${tag}] the notice stayed for IPA the voice says: ${await noticeText()}`);
   await box_.fill("ɕiɛ˥˩");

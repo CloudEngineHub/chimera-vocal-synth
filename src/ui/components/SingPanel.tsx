@@ -79,8 +79,10 @@ function Lyrics() {
     ro.observe(list.current!);
     return () => ro.disconnect();
   }, []);
-  // one stop for Tab, so Sing is one press past the syllables however many there are
-  const stop = Math.min(Math.max(done, 0), syllables.length - 1);
+  // one stop for Tab, so Sing is one press past the syllables however many there are: the marked
+  // one, or the one with the focus while there is one
+  const [focused, setFocused] = useState<number | null>(null);
+  const stop = focused ?? Math.min(Math.max(done, 0), syllables.length - 1);
   return (
     <div className="lyrics">
       <WordsField
@@ -98,6 +100,8 @@ function Lyrics() {
               <button
                 className={`syl${!demo && i === cursor ? " next" : ""}${i === at ? " now" : ""}${i < done ? " sung" : ""}${s.melisma ? " held" : ""}`}
                 tabIndex={i === stop ? 0 : -1}
+                onFocus={() => setFocused(i)}
+                onBlur={() => setFocused(null)}
                 onClick={() => setCursor(i)}
                 aria-current={!demo && i === cursor ? "step" : undefined}
                 title={s.melisma ? "Held vowel: carries the previous syllable onto this note" : `Sing from “${s.text}”`}

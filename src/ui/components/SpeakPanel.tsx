@@ -200,11 +200,12 @@ export function SpeakRight() {
   // in IPA mode: the symbols in the box that the voice will not say, updated as the text changes
   const skipped = useMemo(() => (ipa ? skippedLines(text) : []), [ipa, text]);
 
-  // the line of how it's read starts at its start, wherever the last one was left scrolled
-  const reading = useRef<HTMLParagraphElement>(null);
+  // the line of how it's read, or of what isn't said, starts at its start, wherever the last one was left scrolled
+  const reading = useRef<HTMLDivElement>(null);
+  const unsaid = skipped.map((l) => l.symbols.join(" ")).join();
   useEffect(() => {
-    if (reading.current) reading.current.scrollLeft = 0;
-  }, [trans]);
+    for (const line of reading.current!.children) line.scrollLeft = 0;
+  }, [trans, unsaid]);
 
   const speak = async () => {
     // the plugin says the next line, as a note would
@@ -257,8 +258,8 @@ export function SpeakRight() {
         placeholder={ipa ? "Type IPA, for example ˈhɛloʊ" : inPlugin ? "One line per note" : "Type something to say"}
       />
       {/* one line, however much there is to read: it scrolls sideways, and the button under it stays put */}
-      <div className="say-read">
-        <p ref={reading} className="transcription" aria-live="polite" title={trans || undefined}>
+      <div ref={reading} className="say-read">
+        <p className="transcription" aria-live="polite" title={trans || undefined}>
           {trans && !skipped.length ? `/${trans}/` : ""}
         </p>
         <div className="say-skipped" aria-live="polite">
