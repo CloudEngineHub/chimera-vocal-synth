@@ -100,9 +100,17 @@ export class AudioEngine {
     return !!this.ctx && this.ctx.state === "running";
   }
 
-  /** Put the worklet's file in the browser's cache, where start() finds it even after a deploy removed it. */
-  prefetch(): void {
-    fetch(workletUrl).catch(() => {});
+  /** Where the worklet's code is loaded from: its file, or the copy `keepWorklet` made. */
+  private workletSrc: string = workletUrl;
+
+  /**
+   * Keep a copy of the worklet's file for this page: a deploy deletes the file. The browser's cache
+   * isn't enough, as WebKit asks the server again. Production builds only (in dev it has imports).
+   */
+  async keepWorklet(): Promise<void> {
+    const res = await fetch(workletUrl);
+    if (!res.ok) throw new Error(`${workletUrl}: ${res.status}`);
+    this.workletSrc = URL.createObjectURL(await res.blob());
   }
 
   async start(): Promise<void> {
@@ -125,7 +133,7 @@ export class AudioEngine {
     const resumed = ctx.resume().catch(() => {});
     let node: AudioWorkletNode;
     try {
-      await ctx.audioWorklet.addModule(workletUrl);
+      await ctx.audioWorklet.addModule(this.workletSrc);
       // the worklet instantiates the engine from the module compiled at startup (main.tsx)
       node = new AudioWorkletNode(ctx, "chimera", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { module: chimeraModule() } });
     } catch (e) {

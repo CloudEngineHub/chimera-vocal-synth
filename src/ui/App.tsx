@@ -27,19 +27,20 @@ import { useSing } from "./singing.ts";
 import { readAsEnglish, useSpeech } from "./speech.ts";
 import { chooseBody, pickVoice, voiceChoiceOf, voiceGroupOf, voiceMenu } from "./voices.ts";
 
-// three.js stays out of the first load; `fetchLateFiles` brings it in just after
+// three.js stays out of the first load; `fetchLateFiles` brings it in soon after
 const load3D = () => import("./components/AnatomyView3D.tsx");
 const AnatomyView3D = lazy(() => load3D().then((m) => ({ default: m.AnatomyView3D })));
 // the duet page (`?show=<id>`): two 3D heads replaying a pre-rendered song
 const DuetPage = lazy(() => import("./components/DuetPage.tsx").then((m) => ({ default: m.DuetPage })));
 
 /**
- * Fetch what the page only uses on a later click (the 3D head, the worklet). A deploy deletes the
+ * Fetch what the page only uses on a later click (the worklet, the 3D head). A deploy deletes the
  * old build's files, so a page open across one can't fetch them any more: 3D blanked the page.
+ * One after the other: WebKit never retries a failed import, so 3D is only tried early when the
+ * connection has just worked. If either fails, the click fetches it as before.
  */
-export function fetchLateFiles(): void {
-  load3D().catch(() => {});
-  engine.prefetch();
+function fetchLateFiles(): void {
+  engine.keepWorklet().then(load3D).catch(() => {});
 }
 
 /** the show to play, from `?show=<id>` (a plain folder name under public/shows) */
@@ -199,8 +200,8 @@ function LeftScreen() {
   const Face = threeD ? AnatomyView3D : AnatomyView;
   return (
     <Screen className="left" focus lead={bestiary ? undefined : <BodyControl />} label={bestiary ? "Live creature airway" : "Live vocal tract"} tools={<ViewToggles />}>
-      {/* keyed: turning 3D off (or going to the Bestiary) leaves a failed 3D view behind */}
-      <ViewBoundary key={String(threeD && !bestiary)}>
+      {/* keyed: another view starts afresh, whatever happened to the last one */}
+      <ViewBoundary key={bestiary ? "creature" : threeD ? "3d" : "flat"} message={threeD && !bestiary ? "3D could not load. Untick 3D for the flat view." : "This view could not load."}>
         <Suspense fallback={null}>
           {bestiary ? <CreatureView /> : mode === "speak" ? <Face slots={speechSlots} info={speechInfo} overlay={speechWords} /> : mode === "sing" ? <Face info={singInfo} overlay={singWords} /> : mode === "beatbox" ? <Face slots={beatSlots} info={beatInfo} showFormants={false} /> : <Face />}
         </Suspense>
@@ -257,7 +258,7 @@ export function App() {
   const show = showId();
   if (show)
     return (
-      <ViewBoundary>
+      <ViewBoundary message="This show could not load.">
         <Suspense fallback={null}>
           <DuetPage id={show} />
         </Suspense>
@@ -268,6 +269,12 @@ export function App() {
 
 function Wall() {
   const mode = useStore((s) => s.mode);
+  useEffect(() => {
+    // the plugin and the dev server have no deploys
+    if (inPlugin || !import.meta.env.PROD) return;
+    const id = setTimeout(fetchLateFiles, 1500);
+    return () => clearTimeout(id);
+  }, []);
   return (
     <div className={`app text-colors mode-${mode}${inPlugin ? " in-plugin" : ""}`}>
       <TopBar />

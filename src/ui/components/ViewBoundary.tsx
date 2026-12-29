@@ -5,7 +5,7 @@ import { Component, type ReactNode } from "react";
  * lazy view's file can't be fetched (offline, or a deploy replaced it) or its first render throws.
  * A failed import stays failed in this page, so the way out is a reload.
  */
-export class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+export class ViewBoundary extends Component<{ children: ReactNode; message: string }, { failed: boolean }> {
   override state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
@@ -16,7 +16,7 @@ export class ViewBoundary extends Component<{ children: ReactNode }, { failed: b
     if (!this.state.failed) return this.props.children;
     return (
       <div className="boot-error" role="alert">
-        <p>This view could not load.</p>
+        <p>{this.props.message}</p>
         <button type="button" className="primary" onClick={() => location.reload()}>
           Reload
         </button>
