@@ -14,9 +14,6 @@ const BODIES: [(&str, HumanBody); 3] = [("male", BODY_MALE), ("female", BODY_FEM
 fn air_can_pass_around_the_tongue_but_not_the_lips_in_l() {
     for (name, body) in BODIES {
         let mut tract = HumanVocalTract::new(body);
-        // A speaking score (California) seals the side channel at the
-        // lips; other voices keep the old channel (the geometry golden).
-        tract.speaking = true;
         // The tip is coming off the ridge and the sides are still
         // open as the lips meet for B in "we'll be".
         let mut a = HumanArtic { jaw: 0.35, tt_x: 6.94, tt_y: 8.64, tb_x: 2.18, tb_y: 6.95, lip_prot: 0.08, ..NEUTRAL };

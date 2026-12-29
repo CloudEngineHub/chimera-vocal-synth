@@ -210,12 +210,8 @@ pub struct HumanVoice {
     pub artic: ArticulatorBank,
     pub source: VoiceSource,
     dec: Decimator,
-    /// internal samples per control step
+    /// internal samples per control step, fewer at low device rates
     ctrl_every: usize,
-    /// The control step of a speaking score, shorter at low device rates.
-    speaking_every: usize,
-    /// Internal samples past the last 64-frame step boundary (nonzero only after shorter steps).
-    grid: usize,
     ctrl_counter: i64,
     /// breath gate 0..1 (note on/off)
     pub gate: f64,
@@ -292,7 +288,6 @@ impl HumanVoice {
         // steps in a tap or a fast /nl/. Keep motion and airway
         // updates within 2 ms on supported devices, still dividing
         // the 64-frame expression and 128-frame sequencer blocks.
-        // Only a speaking score takes the shorter step (see `control`).
         let control_frames = if fs_out < 16_000.0 { 16 } else if fs_out < 32_000.0 { 32 } else { 64 };
         let n_tract = airway.n_ph + airway.n_or;
         let mut v = HumanVoice {
@@ -304,9 +299,7 @@ impl HumanVoice {
             artic: ArticulatorBank::new(),
             source: DEFAULT_SOURCE,
             dec: Decimator::new(m),
-            ctrl_every: 64 * m,
-            speaking_every: control_frames * m,
-            grid: 0,
+            ctrl_every: control_frames * m,
             ctrl_counter: 0,
             gate: 0.0,
             gate_target: 0.0,
@@ -582,24 +575,6 @@ impl HumanVoice {
     /// Control-rate update: articulator dynamics, geometry → areas, breath, pitch.
     fn control(&mut self) {
         let t = self.clock;
-        // The tongue starts to seal for an initial K before
-        // breath pressure builds up. Include that preparation
-        // and the last release in the speaking posture. Only a
-        // speaking score (California) sets FAUCES: every other
-        // voice keeps the 64-frame step and the old side channel.
-        let speaking = self.score.size() > 0
-            && self.score.gestures().iter().any(|g| {
-                g.targets.get(ControlKey::FAUCES).unwrap_or(0.0) > 0.0 && g.t0 - g.ramp_in <= t + 0.14 && t < g.end() + 0.14
-            });
-        // the block just rendered, for the pressure summed over it
-        let last_every = self.ctrl_every;
-        // Leaving a speaking score, finish the 64-frame step it was part-way through, so every
-        // later step lands where it would had the voice never spoken California (the expression
-        // and sequencer blocks are 64 and 128 frames).
-        let full = 64 * self.m;
-        self.grid = (self.grid + last_every) % full;
-        self.ctrl_every = if speaking { self.speaking_every } else { full - self.grid };
-        self.airway.tract.speaking = speaking;
         let dt = self.ctrl_every as f64 / self.fs;
         let mut breath_act = 0.0;
         let mut breath_val = 0.0;
@@ -634,7 +609,14 @@ impl HumanVoice {
             };
             contact = depth(ControlKey::CONTACT);
             arch = depth(ControlKey::FAUCES);
-            if speaking || arch > 0.0 {
+            // The tongue starts to seal for an initial K before
+            // breath pressure builds up. Include that preparation
+            // and the last release in the speaking posture. Only a
+            // speaking score (California) sets FAUCES.
+            let speaking = arch > 0.0 || self.score.gestures().iter().any(|g| {
+                g.targets.get(ControlKey::FAUCES).unwrap_or(0.0) > 0.0 && g.t0 - g.ramp_in <= t + 0.14 && t < g.end() + 0.14
+            });
+            if speaking {
                 // The oral area law A = 2.6 d^1.4 gives a slit width
                 // A/d of about 2 mm just before contact (.0003 cm²).
                 self.airway.net.slit_width = 0.20;
@@ -653,7 +635,7 @@ impl HumanVoice {
             } else {
                 self.score_f0 = None;
             }
-            if js_trunc_i32(self.clock * 10.0) != js_trunc_i32((self.clock - last_every as f64 / self.fs) * 10.0) {
+            if js_trunc_i32(self.clock * 10.0) != js_trunc_i32((self.clock - self.ctrl_every as f64 / self.fs) * 10.0) {
                 self.score.prune(t - 0.2);
             }
         } else {
@@ -688,7 +670,7 @@ impl HumanVoice {
         // zero, then ease halfway open over the next 2.8 cm H₂O.
         let tract = &mut self.airway.tract;
         if arch > 0.0 || tract.fauces > 0.0 {
-            let p = self.pharynx_pressure_sum / (last_every as f64 * CM_H2O);
+            let p = self.pharynx_pressure_sum / (self.ctrl_every as f64 * CM_H2O);
             let load = js_max(0.0, p - 0.7);
             let target = arch * (1.0 - load / (load + 2.8));
             tract.fauces += (1.0 - exp(-dt / 0.011)) * (target - tract.fauces);

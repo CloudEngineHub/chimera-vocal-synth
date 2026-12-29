@@ -28,10 +28,7 @@ with `--dialect original`, the same reading. Older plugin
 projects load that way too. The shortcut opens one English preview without
 changing a saved song's language. IPA, lyrics and other languages keep their
 own pronunciation and timing, and on the website English text with Chinese characters in it is read
-by the mixed reader, as with CHIMERA's voice (the plugin and CLI read it as English). Two fixes to the physical model apply only while
-a California line is spoken (a score with the `fauces` control): the tongue's
-side passage for L respects a lip seal, and the engine updates the tract at
-least every 2 ms at low sample rates. CHIMERA's voice and Sing render as before.
+by the mixed reader, as with CHIMERA's voice (the plugin and CLI read it as English).
 
 From the repository root, these commands make two dry 48 kHz mono WAVs.
 
