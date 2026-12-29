@@ -33,8 +33,7 @@ fn engine_plays_the_beatbox_bar_like_the_typescript_worklet() {
 }
 
 /// Commands at absolute sample positions, then the samples, rendered in blocks of `block`.
-fn session(block: usize) -> Vec<f32> {
-    let fs = 48000.0;
+fn session(fs: f64, block: usize) -> Vec<f32> {
     let mut e = Engine::new(fs);
     let n = 2 * 48000;
     let mut out = vec![0.0f32; n];
@@ -76,13 +75,16 @@ fn session(block: usize) -> Vec<f32> {
 
 #[test]
 fn output_does_not_depend_on_the_host_block_size() {
-    let reference = session(128);
-    let peak = reference.iter().fold(0.0f32, |m, x| m.max(x.abs()));
-    assert!(peak > 0.05, "the session should make sound (peak {peak})");
-    for block in [1usize, 77, 4096, 48000] {
-        let got = session(block);
-        let first = reference.iter().zip(&got).position(|(a, b)| a.to_bits() != b.to_bits());
-        assert_eq!(first, None, "block size {block}: differs from 128-sample blocks at sample {first:?}");
+    // 16 kHz: the control step is half as long (32 frames)
+    for fs in [48000.0, 16000.0] {
+        let reference = session(fs, 128);
+        let peak = reference.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(peak > 0.05, "{fs} Hz: the session should make sound (peak {peak})");
+        for block in [1usize, 77, 4096, 48000] {
+            let got = session(fs, block);
+            let first = reference.iter().zip(&got).position(|(a, b)| a.to_bits() != b.to_bits());
+            assert_eq!(first, None, "{fs} Hz, block size {block}: differs from 128-sample blocks at sample {first:?}");
+        }
     }
 }
 

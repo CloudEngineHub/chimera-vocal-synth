@@ -3066,3 +3066,17 @@ the target. Test longer turns for a persistent vowel ring. Extra wall damping
 cost definition on /w/ and /l/. A fast lip change still needs work in *coffee
 beans*. Advancing the tongue for the K in *keep* gave the right burst frequency
 but made the burst too weak. Check its level against *peep* as well.
+
+## Between batches: /l/'s side passage stops at closed lips, for every voice (#255, #283, 2026-12-28, kept by ear)
+
+The two fixes above that California English kept to itself (*On landing*) now apply to every voice.
+The owner compared CHIMERA's own voice with and without them in Speak (*Please help me find the
+apple*, *Let me tell you a little story*, *She sells sea shells*) and kept the fix.
+
+- **L into a lip closure.** In front of the teeth, the opening beside the tongue is at most the
+  opening between the lips, so no air passes a closed /p b m/ after an /l/.
+- **The control step** is 32 frames below 32 kHz and 16 below 16 kHz, not 64: at most 2 ms at any
+  supported rate. The step no longer changes in the middle of a voice, so the bookkeeping that
+  returned it to a 64-frame grid after a California line is gone. At 32 kHz and up nothing changes.
+
+Singing moves too wherever an /l/ meets closed lips. The listening clips were speech only.

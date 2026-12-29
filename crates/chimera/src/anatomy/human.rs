@@ -734,9 +734,6 @@ pub struct HumanVocalTract {
     pub(crate) fauces: f64,
     /// Pitch excursion followed by the lower throat, in semitones.
     pub(crate) laryngeal_pull: f64,
-    /// A speaking score (California) is under way: the /l/ side channel
-    /// stops at the lips. Other voices keep the old channel.
-    pub speaking: bool,
     pub area_law: AreaLaw,
 }
 
@@ -759,7 +756,6 @@ impl HumanVocalTract {
             contact_body_n: v(0.0, -1.0),
             fauces: 0.0,
             laryngeal_pull: 0.0,
-            speaking: false,
             area_law: AreaLaw { pharynx: (2.0, 1.4), oral: (2.6, 1.4), front: (2.0, 1.4), ahead: (1.6, 1.4) },
         };
         let p = |x: f64, y: f64| t.p(x, y);
@@ -1331,7 +1327,7 @@ impl HumanVocalTract {
             let side = a.lateral * 0.35 * k * k;
             for g in grid.iter_mut() {
                 if g.region >= 2 && dist(g.mid, tip) < 1.4 * k {
-                    let open = if g.region == 3 && self.speaking { js_min(side, outlet) } else { side };
+                    let open = if g.region == 3 { js_min(side, outlet) } else { side };
                     g.area = js_max(g.area, open);
                 }
             }

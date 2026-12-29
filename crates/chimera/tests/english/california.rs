@@ -1,7 +1,7 @@
 //! These checks use the same dictionary as the UI. Read the words before comparing
 //! gestures: the transcript and the audio must agree even across a shared release.
 use super::{g2p, ipa};
-use chimera::anatomy::human::{ArticKey, BodyMix};
+use chimera::anatomy::human::{ArticKey, ArticPatch, BodyMix};
 use chimera::control::score::ControlKey;
 use chimera::engine::default_f0;
 use chimera::phonetics::Plan;
@@ -372,6 +372,26 @@ fn the_tongue_does_not_bounce_off_the_ridge_on_a_headset() {
             }
         }
         assert!(seen >= 2);
+    }
+}
+
+#[test]
+fn chimeras_own_voice_updates_the_tongue_every_2_ms_on_a_headset() {
+    // The shorter step is every voice's, not only a California line's: at 16 kHz a 64-frame
+    // step moved the tongue once in 4 ms. Measures the step while it glides to a new posture; it
+    // divides the 64-frame expression and 128-frame sequencer blocks.
+    for (fs, step) in [(8000., 16), (16000., 32), (24000., 32), (32000., 64), (48000., 64)] {
+        let mut v = HumanVoice::new(fs, BodyMix::new(0., 0.).body(), oversample_for(fs));
+        v.render(&mut [0.; 256]);
+        v.set_articulation(&ArticPatch::default().with(ArticKey::TtY, 9.0), Some(false));
+        let (mut last, mut still, mut longest) = (v.artic.x.tt_y, 0, 0);
+        for _ in 0..(0.03 * fs) as usize {
+            v.render(&mut [0.; 1]);
+            still = if v.artic.x.tt_y == last { still + 1 } else { 0 };
+            longest = longest.max(still + 1);
+            last = v.artic.x.tt_y;
+        }
+        assert_eq!(longest, step, "{fs} Hz: samples between the tongue's moves");
     }
 }
 
@@ -4193,8 +4213,8 @@ fn holding_still_geometry_changes_no_california_sample() {
 
 #[test]
 fn a_line_with_no_vowel_still_takes_the_speaking_posture() {
-    // The engine reads FAUCES as "a California line" (the lip-sealed /l/, the shorter control
-    // step on a headset); a line without a nucleus returned before marking it.
+    // The engine reads FAUCES as "a California line" (the slit, the entrance above the folds, the
+    // walls); a line without a nucleus returned before marking it.
     for text in ["Hmm.", "Shh!", "Psst!"] {
         let plan = speech(text);
         assert!(plan.gestures.iter().any(|g| g.targets.get(ControlKey::FAUCES).unwrap_or(0.) > 0.), "{text}: no speaking posture");
@@ -4202,41 +4222,17 @@ fn a_line_with_no_vowel_still_takes_the_speaking_posture() {
 }
 
 #[test]
-fn california_at_a_low_rate_ignores_the_block_size_and_rejoins_the_64_frame_grid() {
-    // Below 32 kHz a California line takes shorter control steps. They must not depend on how
-    // the host cuts the audio, and once the line is over the voice must step on the same
-    // 64-frame grid as a voice that never spoke California (the expression and sequencer
-    // blocks are 64 and 128 frames).
+fn california_at_a_low_rate_ignores_the_block_size() {
+    // Below 32 kHz the control step is shorter than 64 frames; it must not depend on how the
+    // host cuts the audio.
     let body = BodyMix::new(0., 0.);
     for fs in [8000., 16000., 24000.] {
-        let (reference, mut v) = california_render("Only a little.", body, fs, true, 128);
+        let (reference, _) = california_render("Only a little.", body, fs, true, 128);
         assert!(reference.iter().all(|x| x.is_finite()) && reference.iter().any(|x| x.abs() > 0.01), "{fs} Hz: no sound");
         for chunk in [37, 64, 512] {
             let (other, _) = california_render("Only a little.", body, fs, true, chunk);
             let first = reference.iter().zip(&other).position(|(a, b)| a.to_bits() != b.to_bits());
             assert_eq!(first, None, "{fs} Hz, blocks of {chunk}: differs from this sample on");
-        }
-        // The line ends where it ends; check the grid both after it and after one stopped
-        // mid-word, half a 64-frame block in (a whole number of short steps).
-        let (_, plan) = read(g2p(), "Only a little.", &PlanOptions { body, t0: 0.03, ..Default::default() });
-        let mut stopped = HumanVoice::new(fs, body.body(), oversample_for(fs));
-        stopped.set_source(&SourcePatch::f0(default_f0(body)));
-        stopped.schedule(&plan.gestures);
-        let cut = (plan.end * fs / 2.) as usize / 64 * 64 + 32;
-        stopped.render(&mut vec![0.; cut]);
-        stopped.cancel_score();
-        for (what, voice, mut frames) in [("after the line", &mut v, reference.len()), ("stopped mid-word", &mut stopped, cut)] {
-            // Pad to a whole number of 64-frame blocks, then render whole blocks: the control
-            // step at the start of each moves the clock to its end, so clock and frames agree.
-            let pad = (64 - frames % 64) % 64;
-            voice.render(&mut vec![0.; pad]);
-            frames += pad;
-            for _ in 0..20 {
-                voice.render(&mut [0.; 64]);
-                frames += 64;
-            }
-            let steps = voice.clock * fs / 64.;
-            assert!((steps - frames as f64 / 64.).abs() < 1e-6, "{fs} Hz {what}: clock at {steps} blocks after {} blocks", frames / 64);
         }
     }
 }
