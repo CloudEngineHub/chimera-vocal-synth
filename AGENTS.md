@@ -62,6 +62,9 @@ and the CLI) under a React UI. See the README.
   on Macs still on Safari 15 (12 can update to 17.6, which parses them). Check:
   `bun test tests/bundle-syntax.test.ts` after `bun run wasm` (or `bun run test`), which builds the
   production page and fails on a `static {` in its JS.
+- **A deploy deletes the old build's files, under pages that are still open.** A file the web page
+  first needs on a later click goes in `fetchLateFiles` (`src/ui/App.tsx`), and a lazy view goes
+  inside `ViewBoundary`. Check: `bun tools/e2e.ts` (`[deploy]`, `[no-3d]`).
 - **DOM content flows in `.screen-body`, never absolutely positioned.** Check: `bun run lint:layout`.
 - **On a phone, everything you touch comes before everything you only watch.** The head stays
   first; a screen with nothing to touch (a chart, the tube, the folds) is `<Screen watch>` and goes

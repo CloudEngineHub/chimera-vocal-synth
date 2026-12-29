@@ -3,7 +3,7 @@
  * measures worklet load, and saves screenshots.
  * Usage: bun tools/e2e.ts [url] [outdir]
  */
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Locator, type Page } from "playwright-core";
 import { mkdirSync } from "node:fs";
 
 const url = process.argv[2] ?? "http://127.0.0.1:5318/";
@@ -892,10 +892,83 @@ async function grabTongueFirst(page: Page, tag: string) {
   if (!at || at.y < to.y + (from.y - to.y) * 0.67) errors.push(`[${tag}] the tongue left the mouth: dragged from ${JSON.stringify(from)} to ${JSON.stringify(to)}, rests at ${JSON.stringify(at)}`);
 }
 
+// a deploy deletes the old build's files: on a page open across one, 3D blanked the whole page, and
+// the first sound could find no worklet. Through a server of its own, whose files go away.
+{
+  let gone = (_path: string): boolean => false;
+  const site = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      const { pathname, search } = new URL(req.url);
+      if (gone(pathname)) return new Response("not found", { status: 404 });
+      const res = await fetch(new URL(pathname + search, url));
+      const headers = new Headers({ "Content-Type": res.headers.get("Content-Type") ?? "" });
+      // nothing from the browser's cache: WebKit doesn't look there for a worklet, Chromium would
+      headers.set("Cache-Control", "no-store");
+      return new Response(res.body, { status: res.status, headers });
+    },
+  });
+  const open = async (tag: string) => {
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+    page.on("pageerror", (e) => errors.push(`[${tag}] pageerror: ${e.message}`));
+    const fetched = (name: string) => page.waitForEvent("requestfinished", { predicate: (r) => r.url().includes(name), timeout: 15000 }).then(() => true, () => false);
+    const late = Promise.all([fetched("/processor-"), fetched("/AnatomyView3D-")]);
+    await page.goto(`http://127.0.0.1:${site.port}/`, { waitUntil: "load" });
+    await page.getByRole("radio", { name: "Play" }).click();
+    return { page, late };
+  };
+  const appears = (l: Locator) => l.first().waitFor({ timeout: 8000 }).then(() => true, () => false);
+  // a click, not check(): on a page that went blank there is no box left to look at
+  const threeD = (page: Page) => page.getByRole("checkbox", { name: "3D" }).click({ timeout: 5000 });
+  const breathe = async (page: Page) => {
+    await page.getByRole("button", { name: /^Breathe$/ }).click({ timeout: 5000 });
+    return page
+      .waitForFunction(() => {
+        const e = (window as unknown as { __chimeraEngine: { running: boolean; latest: { t?: { outRms: number } } | null } }).__chimeraEngine;
+        return e.running && (e.latest?.t?.outRms ?? 0) > 0.01;
+      }, null, { timeout: 8000 })
+      .then(() => true, () => false);
+  };
+  try {
+    // the deploy comes once the late files are in: both still work
+    const { page, late } = await open("deploy");
+    if ((await late).includes(false)) errors.push("[deploy] the late files weren't fetched after the page opened");
+    gone = (path) => path.startsWith("/assets/");
+    const sound = await breathe(page);
+    if (!sound) errors.push("[deploy] no sound on a page open across a deploy");
+    await threeD(page);
+    const head = await appears(page.locator(".anatomy.three canvas"));
+    if (!head) errors.push("[deploy] no 3D head on a page open across a deploy");
+    logs.push(`[deploy] page open across a deploy: 3D head ${head}, sound ${sound}`);
+    await page.context().close();
+  } catch (e) {
+    errors.push(`[deploy] ${e}`);
+  }
+  try {
+    // the 3D file can't be had at all: its screen says so, the page and its sound stay, and
+    // turning 3D off brings the head back
+    gone = (path) => path.includes("AnatomyView3D");
+    const { page } = await open("no-3d");
+    await threeD(page);
+    const said = await appears(page.getByRole("alert").getByText("Untick 3D"));
+    if (!said) errors.push("[no-3d] nothing says the 3D view could not load");
+    await page.screenshot({ path: `${outDir}/no-3d.png` });
+    if (!(await breathe(page))) errors.push("[no-3d] no sound beside a 3D view that could not load");
+    await threeD(page);
+    if (!(await appears(page.locator(".anatomy canvas")))) errors.push("[no-3d] turning 3D off didn't bring the head back");
+    logs.push(`[no-3d] a 3D view that can't load says so: ${said}`);
+    await page.context().close();
+  } catch (e) {
+    errors.push(`[no-3d] ${e}`);
+  }
+  site.stop(true);
+}
+
 await run({ width: 1440, height: 980 }, "desktop");
 await run({ width: 390, height: 844 }, "mobile");
 await browser.close();
 console.log("console errors:", errors.length ? "\n" + errors.join("\n") : "none");
-console.log(logs.filter((l) => /load|rate|slow|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video|arrow/i.test(l)).slice(0, 60).join("\n"));
+console.log(logs.filter((l) => /load|rate|slow|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video|arrow|deploy/i.test(l)).slice(0, 60).join("\n"));
 // a run that collected errors fails, so CI and agents can't read it as a pass
 if (errors.length) process.exit(1);
