@@ -137,7 +137,7 @@ describe("wasm engine", () => {
     expect(top).toBe(MAX_BEAT_STEPS - 1);
     // 256 sixteenths at 240 bpm: 16 s
     expect(loopedAt - firstAt).toBeCloseTo(16, 1);
-  });
+  }, 30_000); // 16 s of audio: about 4 s on a CI runner, over the default 5 s on a slow one
 
   // review of #239: past the score's room a plan's gestures are only dropped, so encoding and sending
   // them was work for nothing on the audio thread, and it grew with the plan: 79,000 gestures took
