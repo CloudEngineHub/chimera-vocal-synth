@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App.tsx";
+import { App, fetchLateFiles } from "./App.tsx";
 import { PRESETS } from "./body.ts";
 import { useStore } from "./store.ts";
 import { useSpeech } from "./speech.ts";
@@ -24,4 +24,6 @@ export async function mount(root: HTMLElement): Promise<void> {
       <App />
     </StrictMode>,
   );
+  // after the first paint's work; the plugin serves its own page, which no deploy replaces
+  if (!inPlugin) setTimeout(fetchLateFiles, 1500);
 }

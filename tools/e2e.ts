@@ -892,6 +892,68 @@ async function grabTongueFirst(page: Page, tag: string) {
   if (!at || at.y < to.y + (from.y - to.y) * 0.67) errors.push(`[${tag}] the tongue left the mouth: dragged from ${JSON.stringify(from)} to ${JSON.stringify(to)}, rests at ${JSON.stringify(at)}`);
 }
 
+// a deploy deletes the old build's files: on a page open across one, 3D blanked the whole page, and
+// the first sound could find no worklet. Through a server, since routing in Playwright turns the
+// browser's cache off.
+{
+  let gone = (_path: string): boolean => false;
+  const site = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      const { pathname, search } = new URL(req.url);
+      if (gone(pathname)) return new Response("not found", { status: 404 });
+      const res = await fetch(new URL(pathname + search, url));
+      const headers = new Headers({ "Content-Type": res.headers.get("Content-Type") ?? "" });
+      // as vercel.json has it
+      if (pathname.startsWith("/assets/")) headers.set("Cache-Control", "public, max-age=31536000, immutable");
+      return new Response(res.body, { status: res.status, headers });
+    },
+  });
+  const open = async (tag: string) => {
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+    page.on("pageerror", (e) => errors.push(`[${tag}] pageerror: ${e.message}`));
+    await page.goto(`http://127.0.0.1:${site.port}/`, { waitUntil: "load" });
+    await page.getByRole("radio", { name: "Play" }).click();
+    return page;
+  };
+  const threeD = (page: Page) => page.getByRole("checkbox", { name: "3D" });
+
+  // the deploy comes once the page has settled: both still work
+  {
+    const page = await open("deploy");
+    await page.waitForTimeout(4000);
+    gone = (path) => path.startsWith("/assets/");
+    await page.getByRole("button", { name: /^Breathe$/ }).click();
+    const sound = await page
+      .waitForFunction(() => (window as unknown as { __chimeraEngine: { running: boolean } }).__chimeraEngine.running, null, { timeout: 8000 })
+      .then(() => true, () => false);
+    if (!sound) errors.push("[deploy] no sound on a page open across a deploy");
+    await threeD(page).click();
+    const head = await page.locator(".anatomy.three canvas").first().waitFor({ timeout: 8000 }).then(() => true, () => false);
+    if (!head) errors.push("[deploy] no 3D head on a page open across a deploy");
+    logs.push(`[deploy] page open across a deploy: 3D head ${head}, sound ${sound}`);
+    await page.context().close();
+  }
+  // the 3D view's file can't be had at all: its screen says so, and the rest of the page stays
+  {
+    gone = (path) => path.includes("AnatomyView3D");
+    const page = await open("no-3d");
+    await threeD(page).click();
+    const said = await page.getByRole("alert").getByRole("button", { name: "Reload" }).waitFor({ timeout: 8000 }).then(() => true, () => false);
+    if (!said) errors.push("[no-3d] nothing says the 3D view could not load");
+    await page.screenshot({ path: `${outDir}/no-3d.png` });
+    if (!(await page.getByRole("button", { name: /^Breathe$/ }).isVisible())) errors.push("[no-3d] the page went blank with the 3D view");
+    else {
+      await threeD(page).click();
+      if (!(await page.locator(".anatomy canvas").first().waitFor({ timeout: 5000 }).then(() => true, () => false))) errors.push("[no-3d] turning 3D off didn't bring the head back");
+    }
+    logs.push(`[no-3d] a 3D view that can't load says so: ${said}`);
+    await page.context().close();
+  }
+  site.stop(true);
+}
+
 await run({ width: 1440, height: 980 }, "desktop");
 await run({ width: 390, height: 844 }, "mobile");
 await browser.close();

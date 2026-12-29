@@ -100,6 +100,11 @@ export class AudioEngine {
     return !!this.ctx && this.ctx.state === "running";
   }
 
+  /** Put the worklet's file in the browser's cache, where start() finds it even after a deploy removed it. */
+  prefetch(): void {
+    fetch(workletUrl).catch(() => {});
+  }
+
   async start(): Promise<void> {
     if (this.ctx) {
       await this.ctx.resume();

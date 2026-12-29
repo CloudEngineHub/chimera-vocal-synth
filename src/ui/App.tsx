@@ -15,6 +15,7 @@ import { Chip, Screen } from "./components/Screen.tsx";
 import { SpeakRight, speechInfo, speechSlots, speechWords } from "./components/SpeakPanel.tsx";
 import { BestiaryRight } from "./components/BestiaryPanel.tsx";
 import { CreatureView } from "./components/CreatureView.tsx";
+import { ViewBoundary } from "./components/ViewBoundary.tsx";
 import { BeatboxRight, BeatOverlay, beatInfo, beatSlots } from "./components/BeatboxPanel.tsx";
 import { SingRight, singInfo, singWords } from "./components/SingPanel.tsx";
 import type { Mode } from "./store.ts";
@@ -26,10 +27,20 @@ import { useSing } from "./singing.ts";
 import { readAsEnglish, useSpeech } from "./speech.ts";
 import { chooseBody, pickVoice, voiceChoiceOf, voiceGroupOf, voiceMenu } from "./voices.ts";
 
-// three.js only loads when the 3D view is first shown
-const AnatomyView3D = lazy(() => import("./components/AnatomyView3D.tsx").then((m) => ({ default: m.AnatomyView3D })));
+// three.js stays out of the first load; `fetchLateFiles` brings it in just after
+const load3D = () => import("./components/AnatomyView3D.tsx");
+const AnatomyView3D = lazy(() => load3D().then((m) => ({ default: m.AnatomyView3D })));
 // the duet page (`?show=<id>`): two 3D heads replaying a pre-rendered song
 const DuetPage = lazy(() => import("./components/DuetPage.tsx").then((m) => ({ default: m.DuetPage })));
+
+/**
+ * Fetch what the page only uses on a later click (the 3D head, the worklet). A deploy deletes the
+ * old build's files, so a page open across one can't fetch them any more: 3D blanked the page.
+ */
+export function fetchLateFiles(): void {
+  load3D().catch(() => {});
+  engine.prefetch();
+}
 
 /** the show to play, from `?show=<id>` (a plain folder name under public/shows) */
 function showId(): string | null {
@@ -188,9 +199,12 @@ function LeftScreen() {
   const Face = threeD ? AnatomyView3D : AnatomyView;
   return (
     <Screen className="left" focus lead={bestiary ? undefined : <BodyControl />} label={bestiary ? "Live creature airway" : "Live vocal tract"} tools={<ViewToggles />}>
-      <Suspense fallback={null}>
-        {bestiary ? <CreatureView /> : mode === "speak" ? <Face slots={speechSlots} info={speechInfo} overlay={speechWords} /> : mode === "sing" ? <Face info={singInfo} overlay={singWords} /> : mode === "beatbox" ? <Face slots={beatSlots} info={beatInfo} showFormants={false} /> : <Face />}
-      </Suspense>
+      {/* keyed: turning 3D off (or going to the Bestiary) leaves a failed 3D view behind */}
+      <ViewBoundary key={String(threeD && !bestiary)}>
+        <Suspense fallback={null}>
+          {bestiary ? <CreatureView /> : mode === "speak" ? <Face slots={speechSlots} info={speechInfo} overlay={speechWords} /> : mode === "sing" ? <Face info={singInfo} overlay={singWords} /> : mode === "beatbox" ? <Face slots={beatSlots} info={beatInfo} showFormants={false} /> : <Face />}
+        </Suspense>
+      </ViewBoundary>
       {mode === "beatbox" && <BeatOverlay />}
     </Screen>
   );
@@ -243,9 +257,11 @@ export function App() {
   const show = showId();
   if (show)
     return (
-      <Suspense fallback={null}>
-        <DuetPage id={show} />
-      </Suspense>
+      <ViewBoundary>
+        <Suspense fallback={null}>
+          <DuetPage id={show} />
+        </Suspense>
+      </ViewBoundary>
     );
   return <Wall />;
 }
