@@ -893,8 +893,7 @@ async function grabTongueFirst(page: Page, tag: string) {
 }
 
 // a deploy deletes the old build's files: on a page open across one, 3D blanked the whole page, and
-// the first sound could find no worklet. Through a server, since routing in Playwright turns the
-// browser's cache off.
+// the first sound could find no worklet. Through a server of its own, whose files go away.
 {
   let gone = (_path: string): boolean => false;
   const site = Bun.serve({
@@ -905,8 +904,8 @@ async function grabTongueFirst(page: Page, tag: string) {
       if (gone(pathname)) return new Response("not found", { status: 404 });
       const res = await fetch(new URL(pathname + search, url));
       const headers = new Headers({ "Content-Type": res.headers.get("Content-Type") ?? "" });
-      // as vercel.json has it
-      if (pathname.startsWith("/assets/")) headers.set("Cache-Control", "public, max-age=31536000, immutable");
+      // nothing from the browser's cache: WebKit doesn't look there for a worklet, Chromium would
+      headers.set("Cache-Control", "no-store");
       return new Response(res.body, { status: res.status, headers });
     },
   });

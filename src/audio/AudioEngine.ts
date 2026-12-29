@@ -109,8 +109,10 @@ export class AudioEngine {
    */
   async keepWorklet(): Promise<void> {
     const res = await fetch(workletUrl);
-    if (!res.ok) throw new Error(`${workletUrl}: ${res.status}`);
-    this.workletSrc = URL.createObjectURL(await res.blob());
+    // a page sent in its place (a login wall) would be kept, and every start would fail on it
+    if (!res.ok || !/javascript/.test(res.headers.get("Content-Type") ?? "")) throw new Error(`${workletUrl}: ${res.status}`);
+    // not a blob: URL: WebKit's page froze in addModule on one, about every other time
+    this.workletSrc = `data:text/javascript;charset=utf-8,${encodeURIComponent(await res.text())}`;
   }
 
   async start(): Promise<void> {

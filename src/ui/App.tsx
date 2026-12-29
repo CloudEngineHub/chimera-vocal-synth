@@ -37,7 +37,7 @@ const DuetPage = lazy(() => import("./components/DuetPage.tsx").then((m) => ({ d
  * Fetch what the page only uses on a later click (the worklet, the 3D head). A deploy deletes the
  * old build's files, so a page open across one can't fetch them any more: 3D blanked the page.
  * One after the other: WebKit never retries a failed import, so 3D is only tried early when the
- * connection has just worked. If either fails, the click fetches it as before.
+ * connection has just worked.
  */
 function fetchLateFiles(): void {
   engine.keepWorklet().then(load3D).catch(() => {});
