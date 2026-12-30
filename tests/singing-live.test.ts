@@ -362,6 +362,54 @@ describe("Sing mode, live keys", () => {
     sing().setLyrics("Hello there");
   });
 
+  test("after a demo song and a reload, a mood brings back the player's words and language", async () => {
+    // a page load: the module again (its own store), over the storage the last one left
+    const kept = new Map<string, string>();
+    const at = [planned, rebuilt] as const;
+    const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
+    let n = 0;
+    const load = async () => ((await import(`../src/ui/singing.ts?load=${++n}`)) as typeof import("../src/ui/singing.ts")).useSing.getState;
+    try {
+      const { TUNES } = await import("../src/song/tunes.ts");
+      const [daisy, night] = ["Daisy Bell", "Ночной ветер"].map((n) => TUNES.find((t) => t.name === n)!);
+      const first = await load();
+      first().setLang("es");
+      first().setLyrics("mis palabras");
+      first().setTune(daisy.id);
+      const second = await load();
+      expect([second().tune, second().lang, second().lyrics]).toEqual([daisy.id, "en", daisy.lyrics!]);
+      // another song after the reload doesn't take the first one's words for the player's
+      second().setTune(night.id);
+      const third = await load();
+      third().setTune("joyful");
+      expect([third().lang, third().lyrics]).toEqual(["es", "mis palabras"]);
+      expect(JSON.parse(kept.get("chimera-sing")!).own).toBeNull();
+      // a song's words cleared or typed over are the player's: the ones from before it don't return
+      third().setTune(daisy.id);
+      third().setLyrics("");
+      third().setLyrics("nuevas");
+      const fourth = await load();
+      fourth().setTune("joyful");
+      expect(fourth().lyrics).toBe("nuevas");
+      expect(JSON.parse(kept.get("chimera-sing")!).own).toBeNull();
+      fourth().setLyrics(daisy.lyrics!);
+      fourth().setTune("dreamy");
+      expect(fourth().lyrics).toBe(daisy.lyrics!);
+      // odd or older storage: no words of the player's to bring back, the song's stay
+      for (const own of [undefined, null, "x", { lyrics: 3, lang: "es" }, { lyrics: "a", lang: "toString" }]) {
+        kept.set("chimera-sing", JSON.stringify({ lyrics: daisy.lyrics, lang: "en", tune: daisy.id, own }));
+        const odd = await load();
+        odd().setTune("joyful");
+        expect([odd().lang, odd().lyrics]).toEqual(["en", daisy.lyrics!]);
+      }
+    } finally {
+      if (had) Object.defineProperty(globalThis, "localStorage", had);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+      [planned, rebuilt] = at;
+    }
+  });
+
   test("empty lyrics sing the tune on la, highlighting nothing", async () => {
     voice = new WasmVoice(FS);
     const sing = useSing.getState;

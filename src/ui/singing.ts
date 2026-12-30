@@ -72,19 +72,26 @@ interface SingState {
 
 const KEPT = "chimera-sing";
 
+interface OwnWords {
+  lyrics: string;
+  lang: Lang;
+}
+
 /**
  * the last session's words and their language, tune, tempo and key (anything missing or odd: the
  * defaults). Not in the plugin: the project keeps its words, and every instance shares this storage.
  */
-function kept(): { lyrics: string; lang: Lang; dialect: DialectPreset; tune: string; tempo: number; key: number } {
-  const d = { lyrics: DEFAULT_LYRICS, lang: "en" as Lang, dialect: "neutro" as DialectPreset, tune: TUNES[0].id, tempo: 1, key: 0 };
+function kept(): { lyrics: string; lang: Lang; own: OwnWords | null; dialect: DialectPreset; tune: string; tempo: number; key: number } {
+  const d = { lyrics: DEFAULT_LYRICS, lang: "en" as Lang, own: null, dialect: "neutro" as DialectPreset, tune: TUNES[0].id, tempo: 1, key: 0 };
   if (inPlugin) return d;
   try {
     const k = JSON.parse(localStorage.getItem(KEPT) ?? "null") as Record<string, unknown> | null;
     if (!k) return d;
+    const own = k.own as Partial<OwnWords> | null | undefined;
     return {
       lyrics: typeof k.lyrics === "string" ? k.lyrics : d.lyrics,
       lang: k.lang === "tr" || k.lang === "es" || k.lang === "fi" ? k.lang : d.lang,
+      own: typeof own?.lyrics === "string" && typeof own.lang === "string" && Object.hasOwn(DEFAULT_LYRICS_OF, own.lang) ? { lyrics: own.lyrics, lang: own.lang } : null,
       dialect: k.dialect === "rioplatense" || k.dialect === "castellano" ? k.dialect : d.dialect,
       tune: TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune,
       tempo: typeof k.tempo === "number" && k.tempo >= 0.5 && k.tempo <= 1.5 ? k.tempo : d.tempo,
@@ -99,8 +106,8 @@ const atLoad = kept();
 /** Sing's vibrato depth on held vowels until the player (or a voice preset) changes it (cents) */
 export const DEFAULT_VIBRATO = 35;
 
-/** the player's words and their language while a demo song's are in the lyrics */
-let ownWords: { lyrics: string; lang: Lang } | null = null;
+/** the player's words and their language while a demo song's are in the lyrics (kept with them: a reload would lose the player's) */
+let ownWords = atLoad.own;
 
 export const useSing = create<SingState>((set, get) => ({
   lyrics: atLoad.lyrics,
@@ -163,10 +170,14 @@ export const useSing = create<SingState>((set, get) => ({
         set({ lang: read });
         get().setLyrics(words);
       }
-    } else if (asWritten && ownWords !== null) {
-      set({ lang: ownWords.lang });
-      get().setLyrics(ownWords.lyrics);
+    } else {
+      // the song's words, changed since, are the player's now: the ones from before it don't return
+      const own = asWritten ? ownWords : null;
       ownWords = null;
+      if (own !== null) {
+        set({ lang: own.lang });
+        get().setLyrics(own.lyrics);
+      }
     }
     set({ tune: id });
   },
@@ -178,7 +189,7 @@ useSing.subscribe((s, p) => {
   if (inPlugin) return;
   if (s.lyrics === p.lyrics && s.lang === p.lang && s.dialect === p.dialect && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key) return;
   try {
-    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, dialect: s.dialect, tune: s.tune, tempo: s.tempo, key: s.key }));
+    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, own: ownWords, dialect: s.dialect, tune: s.tune, tempo: s.tempo, key: s.key }));
   } catch {
     // not kept: the session still works
   }
