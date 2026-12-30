@@ -96,7 +96,6 @@ try {
   const c0 = (await tele())!.clock;
   await until("the voice clock moves", async () => (await tele())!.clock > c0);
   check("the engine load shows", /Engine load \d+ %/.test((await page.locator(".load").textContent()) ?? ""));
-  await until("the load is a real measurement", async () => !/load 0 %/.test((await page.locator(".load").textContent()) ?? ""));
 
   // ---- lyrics belong to Rust
   await until("the syllables come from the plugin", async () => (await page.locator(".syl").count()) > 5);
@@ -122,6 +121,8 @@ try {
   await host("note", 64);
   await until("a host note sings the next syllable", async () => (await next()) === "three");
   await until("the page sees the voice singing", async () => (await tele())!.voicing > 0.3);
+  // measured while it sings: an idle instance sleeps, and then its load is a real 0 %
+  await until("the load is a real measurement", async () => !/load 0 %/.test((await page.locator(".load").textContent()) ?? ""));
   await host("off", 64);
   await until("a host note-off ends it", async () => (await tele())!.voicing < 0.1);
   await host("note", 62);

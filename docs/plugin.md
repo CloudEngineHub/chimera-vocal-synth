@@ -188,6 +188,34 @@ change the sound either, so whether the window is open makes no difference; a te
   (`initialize`) gets a fresh voice and an exact match. Clearing every DSP state in place, without
   allocating, is a larger engine change, deferred until someone hears a difference.
 
+## Sleeping when idle
+
+The airway simulation costs as much when the voice is silent as when it sings (about 21 % of a core
+at 48 kHz on an M1 Pro), and a host that renders its instruments on one thread adds that up for
+every instance. So the plugin turns on the engine's sleep (`Engine::set_sleep`; off by default, so
+the CLI, the tests and the website run every sample). With nothing scheduled or held, no beat, no
+creature, the pitch within 5 cents of its target, and the output under −100 dBFS for 0.5 s, the
+engine outputs silence; its clock and the voice's control step run on (the pitch display keeps
+scrolling).
+
+- **Waking.** Anything new wakes it on the sample it arrives (the host splits its blocks at events):
+  a note, a spoken line, a beat or the host's transport to follow. The voice continues from the
+  state it fell asleep in, which is silent and at rest.
+- **Automation in a pause.** A changed posture, pitch, bend or body keeps it awake for 0.8 s (longer
+  than the slowest glide), and it doesn't fall asleep before the pitch has glided to its target, so
+  a value set in a pause is reached by the next note. A value sent again unchanged (a host that
+  sends every parameter every block) doesn't keep it awake.
+- **Determinism.** Falling asleep is decided on the 128-sample grid of the engine's own sample
+  count, so the output still doesn't depend on the host's block size. The folds' cycle, vibrato,
+  drift and pitch glide run on while asleep (they cost next to nothing); only the airway and its
+  noise generators stand still. So a woken voice matches one that ran on to the ear (level within
+  5 % per 100 ms window, the same pitch and vibrato phase), not to the bit. A DAW's offline bounce
+  sleeps as real time does.
+
+Tests: `crates/chimera/tests/sleep.rs` (the engine) and the sleeping tests in
+`crates/chimera-plugin/tests/core.rs` (a note after a pause, a Play note with vibrato after a pause,
+a beat following the host with 64- and 128-sample blocks).
+
 ## Lyrics and the transport
 
 Each note sings the next syllable, so the cursor has to line up with the song:
@@ -688,10 +716,6 @@ if a dependency has no licence, or only a GPL one.
 
 ## Later
 
-- **Idle sleep.** An idle voice costs as much as a singing one (29 % of a core at 44.1 kHz). Sleeping
-  is cheap to write, but a sleeping voice freezes glottal phase, vibrato and noise, so the decision
-  must not depend on the window being open or on wall-clock time, and the display needs a clock that
-  keeps moving. FL Studio's Smart Disable covers much of this meanwhile.
 - **Lookahead in Sing.** A vowel should land on the beat with its consonants ahead of it. Beatbox's
   reported latency shows how; live playing wouldn't want it, so in Sing it would be a toggle.
 - The editor inside the DAW's window on Linux (see "Linux").

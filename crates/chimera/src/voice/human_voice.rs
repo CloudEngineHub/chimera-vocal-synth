@@ -402,6 +402,11 @@ impl HumanVoice {
         self.gate_target = clamp(level, 0.0, 1.5);
     }
 
+    /// The breath asked for (see [`HumanVoice::set_gate`]), before its attack or release.
+    pub fn gate_target(&self) -> f64 {
+        self.gate_target
+    }
+
     fn apply_source(&mut self) {
         let mut s = self.source;
         let g = &mut self.glottis.params;
@@ -483,6 +488,39 @@ impl HumanVoice {
             g.vibrato_depth = s.vibrato_depth;
             g.effort = effort_at(s.pressure);
         }
+    }
+
+    /// Whether the pitch has reached its target (within 5 cents), bend included.
+    pub fn pitch_settled(&self) -> bool {
+        let target = self.source.f0 * self.bend;
+        let now = self.f0 * self.bend_sm;
+        !(target > 0.0 && now > 0.0) || crate::math::ln(now / target).abs() < 5.0 / 1200.0 * core::f64::consts::LN_2
+    }
+
+    /// Let `n` output samples pass without simulating the airway (the engine asleep, the voice
+    /// silent and at rest). What runs on its own clock moves on exactly as `render` would move it:
+    /// the clock and the control step's phase (a display following the clock keeps scrolling, and a
+    /// voice woken mid-way takes its next control step on the sample it would have), the pitch's
+    /// last glide toward its target, and the folds' cycle, vibrato and drift. So a woken voice
+    /// starts its note at the vibrato phase and pitch of one that ran on.
+    pub fn skip(&mut self, n: usize) {
+        let every = self.ctrl_every as i64;
+        let dt = self.ctrl_every as f64 / self.fs;
+        let mut left = (n * self.m) as i64;
+        let mut c = self.ctrl_counter;
+        while left > 0 {
+            if c <= 0 {
+                self.clock += dt;
+                // asleep, nothing is scored from here on: the target is the performer's pitch
+                self.glide_pitch(dt, self.source.f0);
+                c = every;
+            }
+            let take = left.min(c);
+            self.glottis.skip(take as usize);
+            c -= take;
+            left -= take;
+        }
+        self.ctrl_counter = c;
     }
 
     /// Render `out.len()` output samples.
@@ -729,6 +767,19 @@ impl HumanVoice {
         // vocal effort follows the pressure actually applied: a harder breath (a louder sung note)
         // gives wider, sharper-closing pulses, as in real phonation, not just more flow
         self.glottis.params.effort = effort_at(self.source.pressure * self.gate);
+        self.glide_pitch(dt, f0_target);
+        // smoothed mean flow per tract node (for particle speeds)
+        let a = 1.0 - exp(-dt / 0.03);
+        let n_ph = self.airway.n_ph;
+        for k in 0..n_ph + self.airway.n_or {
+            let br = if k < n_ph { self.airway.branch_of(self.airway.pharynx, k as isize) } else { self.airway.branch_of(self.airway.oral, (k - n_ph) as isize) };
+            self.flow_sm[k] += a * (self.airway.net.u[br] - self.flow_sm[k]);
+            crate::airway::network::tiny(&mut self.flow_sm[k]);
+        }
+    }
+
+    /// One control step of the pitch glide toward `f0_target`, and of the bend.
+    fn glide_pitch(&mut self, dt: f64, f0_target: f64) {
         // pitch glide: scored note pitch uses score_glide (floored at 30 ms) while unscored pitch
         // follows source.glide; pitch bend uses bend_glide if set, else 30 ms when scored and
         // source.glide otherwise
@@ -743,14 +794,6 @@ impl HumanVoice {
             self.bend_sm *= pow(self.bend / self.bend_sm, 1.0 - exp(-dt / gb));
         }
         self.glottis.params.f0 = self.f0 * self.bend_sm;
-        // smoothed mean flow per tract node (for particle speeds)
-        let a = 1.0 - exp(-dt / 0.03);
-        let n_ph = self.airway.n_ph;
-        for k in 0..n_ph + self.airway.n_or {
-            let br = if k < n_ph { self.airway.branch_of(self.airway.pharynx, k as isize) } else { self.airway.branch_of(self.airway.oral, (k - n_ph) as isize) };
-            self.flow_sm[k] += a * (self.airway.net.u[br] - self.flow_sm[k]);
-            crate::airway::network::tiny(&mut self.flow_sm[k]);
-        }
     }
 
     /// Contact constraint: articulators cannot travel into the palate. Beyond `max_penetration` of

@@ -851,6 +851,9 @@ impl Core {
         drop(frame);
 
         engine.set_body(settings.body);
+        // an instance that isn't sounding costs next to nothing: a host with several of them on one
+        // audio thread had each simulate an idle airway at full cost
+        engine.set_sleep(true);
         let mut singer = Singer::new();
         singer.body = settings.body;
         let _ = singer.set_syllables(syllables_from(&prepared.syllables));
@@ -925,6 +928,12 @@ impl Core {
 
     pub fn engine(&self) -> &Engine {
         &self.engine
+    }
+
+    /// Sleep when idle (on from the start; see [`Engine::set_sleep`]). Off, an instance runs every
+    /// sample, as a test comparing a sleeping one needs.
+    pub fn set_sleep(&mut self, on: bool) {
+        self.engine.set_sleep(on);
     }
 
     pub fn singer(&self) -> &Singer {
