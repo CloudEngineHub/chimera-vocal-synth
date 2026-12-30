@@ -170,11 +170,14 @@ export const useSing = create<SingState>((set, get) => ({
         set({ lang: read });
         get().setLyrics(words);
       }
-    } else if (asWritten && ownWords !== null) {
-      const own = ownWords;
+    } else {
+      // the song's words, changed since, are the player's now: the ones from before it don't return
+      const own = asWritten ? ownWords : null;
       ownWords = null;
-      set({ lang: own.lang });
-      get().setLyrics(own.lyrics);
+      if (own !== null) {
+        set({ lang: own.lang });
+        get().setLyrics(own.lyrics);
+      }
     }
     set({ tune: id });
   },
