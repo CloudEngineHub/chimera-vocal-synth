@@ -298,8 +298,8 @@ pub(crate) fn split_keeping(s: &str, delim: fn(char) -> bool) -> Vec<String> {
     split_keeping_impl(s, delim, false)
 }
 
-/// `split_keeping`, preserving a period between digits as a decimal point. Used by Spanish only;
-/// English's historical number expansion emits its own phrase breaks and must not share this rule.
+/// `split_keeping`, preserving a period between digits as a decimal point. Used by Spanish only:
+/// English's `expand_numbers` has already said its points as words.
 pub(crate) fn split_keeping_preserve_decimal(s: &str, delim: fn(char) -> bool) -> Vec<String> {
     split_keeping_impl(s, delim, true)
 }
@@ -393,6 +393,7 @@ fn apply_allophones(segs: &mut [Segment]) {
 
 // ---------------------------------------------------------------- numbers
 const ONES: [&str; 20] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const SCALES: [&str; 5] = ["", " thousand", " million", " billion", " trillion"];
 const TENS: [&str; 10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 fn number_words(n: f64) -> String {
     if n < 20.0 {
@@ -421,29 +422,83 @@ fn js_integer_to_string(n: f64) -> String {
     }
     format!("{n:e}").replacen('e', "e+", 1)
 }
+/// Numbers as words. A point, comma or colon inside one is part of it, not a pause: "3.14", "1,234",
+/// "12:30". Any others ("1,2,3", "16:9", "1.2.3") keep their punctuation, which ends a phrase.
 fn expand_numbers(t: &str) -> String {
+    let cs: Vec<char> = t.chars().collect();
+    let digits_from = |i: usize| cs[i..].iter().take_while(|c| c.is_ascii_digit()).count();
     let mut out = String::with_capacity(t.len());
-    let mut digits = String::new();
-    let emit = |digits: &mut String, out: &mut String| {
-        if !digits.is_empty() {
+    let mut i = 0;
+    while i < cs.len() {
+        if !cs[i].is_ascii_digit() {
+            out.push(cs[i]);
+            i += 1;
+            continue;
+        }
+        // digits joined by single points, commas or colons
+        let mut parts: Vec<String> = Vec::new();
+        let mut seps: Vec<char> = Vec::new();
+        let mut end = i;
+        loop {
+            let n = digits_from(end);
+            parts.push(cs[end..end + n].iter().collect());
+            end += n;
+            match cs.get(end) {
+                Some(&c @ ('.' | ',' | ':')) if cs.get(end + 1).is_some_and(char::is_ascii_digit) => {
+                    seps.push(c);
+                    end += 1;
+                }
+                _ => break,
+            }
+        }
+        out.push(' ');
+        out.push_str(&joined_number(&parts, &seps).unwrap_or_else(|| {
             // parseInt(d, 10): the correctly rounded double
-            let n: f64 = digits.parse().expect("digits");
-            out.push(' ');
-            out.push_str(&number_words(n));
-            out.push(' ');
-            digits.clear();
-        }
-    };
-    for c in t.chars() {
-        if c.is_ascii_digit() {
-            digits.push(c);
-        } else {
-            emit(&mut digits, &mut out);
-            out.push(c);
-        }
+            let words = |d: &String| number_words(d.parse().expect("digits"));
+            let mut said = words(&parts[0]);
+            for (sep, part) in seps.iter().zip(&parts[1..]) {
+                said += &format!(" {sep} {}", words(part));
+            }
+            said
+        }));
+        out.push(' ');
+        i = end;
     }
-    emit(&mut digits, &mut out);
     out
+}
+
+/// A number written with points, commas or colons, as it is said; None when they don't make one number.
+fn joined_number(parts: &[String], seps: &[char]) -> Option<String> {
+    let words = |d: &String| number_words(d.parse().expect("digits"));
+    if seps == [':'] {
+        let (hour, minutes) = (&parts[0], &parts[1]);
+        if hour.len() > 2 || minutes.len() != 2 || hour.parse::<u32>().is_ok_and(|h| h > 23) || minutes.as_str() > "59" {
+            return None;
+        }
+        return Some(words(hour) + &match minutes.strip_prefix('0') {
+            Some("0") => String::new(),
+            // the letter, as the clock is read: "oh" is an interjection, which hurries California English
+            Some(m) => format!(" o {}", words(&m.to_string())),
+            None => format!(" {}", words(minutes)),
+        });
+    }
+    // thousands, then perhaps a point
+    let groups = seps.iter().take_while(|&&c| c == ',').count();
+    let grouped = groups > 0;
+    if grouped && !(parts[0].len() <= 3 && !parts[0].starts_with('0') && groups < SCALES.len() && parts[1..=groups].iter().all(|p| p.len() == 3)) {
+        return None;
+    }
+    let whole = if grouped {
+        let said: Vec<String> = (0..=groups).filter(|&k| parts[k].bytes().any(|b| b != b'0')).map(|k| words(&parts[k]) + SCALES[groups - k]).collect();
+        said.join(" ")
+    } else {
+        words(&parts[0])
+    };
+    match &seps[groups..] {
+        [] if grouped => Some(whole),
+        ['.'] => Some(whole + " point " + &parts[groups + 1].bytes().map(|b| ONES[usize::from(b - b'0')]).collect::<Vec<_>>().join(" ")),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------- letter-to-sound fallback

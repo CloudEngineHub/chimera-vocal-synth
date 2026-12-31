@@ -56,16 +56,6 @@ fn numbers_are_spelled_out_and_unknown_words_fall_back_to_rules() {
 }
 
 #[test]
-fn english_decimal_does_not_create_or_remove_phrase_breaks() {
-    let phrases = g2p().to_phrases("It is 2.5 meters.");
-    assert_eq!(phrases.len(), 2, "{phrases:?}");
-    assert!(phrases[0].words.iter().any(|w| w == "two"), "{phrases:?}");
-    assert!(phrases[0].words.iter().all(|w| w != "five"), "{phrases:?}");
-    assert!(phrases[1].words.iter().any(|w| w == "five"), "{phrases:?}");
-    assert!(phrases[1].words.iter().all(|w| w != "two"), "{phrases:?}");
-}
-
-#[test]
 fn a_phrase_lists_the_words_said_one_per_word_end() {
     // "--" and a lone apostrophe have no sound: they are not words of the phrase
     for text in ["hello -- world", "rock ' roll", "it's - fine"] {
@@ -247,3 +237,41 @@ fn curly_apostrophes_agree_across_word_speak_and_sing() {
 
 #[path = "english/california.rs"]
 mod california;
+
+/// A number's own point, comma or colon doesn't end a phrase ("Pi is three. Fourteen."), and any
+/// other keeps its pause.
+#[test]
+fn numbers_are_said_whole() {
+    let g2p = EnglishG2P::new();
+    for (text, said) in [
+        ("Pi is 3.14.", "pi is three point one four"),
+        ("3.05", "three point zero five"),
+        ("1.5 million", "one point five million"),
+        ("Turn it down 0.5 dB", "turn it down zero point five db"),
+        ("1,234 people", "one thousand two hundred thirty four people"),
+        ("1,000,000", "one million"),
+        ("12,034,005.6", "twelve million thirty four thousand five point six"),
+        ("at 12:30.", "at twelve thirty"),
+        ("at 9:05 or 15:00", "at nine o five or fifteen"),
+        ("$100.50, $1.25 billion", "one hundred point five zero | one point two five billion"),
+        // not one number: as before
+        ("1,2,3", "one | two | three"),
+        ("16:9", "sixteen | nine"),
+        ("12:75", "twelve | seventy five"),
+        ("10:30:15", "ten | thirty | fifteen"),
+        ("3,05", "three | five"),
+        ("2024,100", "two thousand twenty four | one hundred"),
+        ("I have 7. 8 left", "i have seven | eight left"),
+        ("7.", "seven"),
+        ("0,125", "zero | one hundred twenty five"),
+        ("24:15", "twenty four | fifteen"),
+        ("1.02.3", "one | two | three"),
+        ("31.12.2026", "thirty one | twelve | two thousand twenty six"),
+        ("1,000,000,000,000,000", "one | zero | zero | zero | zero | zero"),
+    ] {
+        let phrases: Vec<String> = g2p.to_phrases(text).iter().map(|p| p.words.join(" ")).collect();
+        assert_eq!(phrases.join(" | "), said, "{text}");
+    }
+    let (_, words) = g2p.speak_words("3.14 1,234 12:30");
+    assert_eq!(words.join(" "), "three point one four one thousand two hundred thirty four twelve thirty");
+}
