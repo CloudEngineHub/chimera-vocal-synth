@@ -248,14 +248,12 @@ fn numbers_are_said_whole() {
         ("3.05", "three point zero five"),
         ("1.5 million", "one point five million"),
         ("Turn it down 0.5 dB", "turn it down zero point five db"),
-        ("version 1.2.13 is out", "version one point two point thirteen is out"),
         ("1,234 people", "one thousand two hundred thirty four people"),
         ("1,000,000", "one million"),
         ("12,034,005.6", "twelve million thirty four thousand five point six"),
         ("at 12:30.", "at twelve thirty"),
-        ("at 9:05 or 15:00", "at nine oh five or fifteen"),
-        ("$3.50, $4.00", "three fifty | four"),
-        ("$1,200.5", "one thousand two hundred point five"),
+        ("at 9:05 or 15:00", "at nine o five or fifteen"),
+        ("$100.50, $1.25 billion", "one hundred point five zero | one point two five billion"),
         // not one number: as before
         ("1,2,3", "one | two | three"),
         ("16:9", "sixteen | nine"),
@@ -265,7 +263,10 @@ fn numbers_are_said_whole() {
         ("2024,100", "two thousand twenty four | one hundred"),
         ("I have 7. 8 left", "i have seven | eight left"),
         ("7.", "seven"),
-        ("0,000", "zero"),
+        ("0,125", "zero | one hundred twenty five"),
+        ("24:15", "twenty four | fifteen"),
+        ("1.02.3", "one | two | three"),
+        ("31.12.2026", "thirty one | twelve | two thousand twenty six"),
         ("1,000,000,000,000,000", "one | zero | zero | zero | zero | zero"),
     ] {
         let phrases: Vec<String> = g2p.to_phrases(text).iter().map(|p| p.words.join(" ")).collect();

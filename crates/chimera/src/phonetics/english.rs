@@ -423,7 +423,7 @@ fn js_integer_to_string(n: f64) -> String {
     format!("{n:e}").replacen('e', "e+", 1)
 }
 /// Numbers as words. A point, comma or colon inside one is part of it, not a pause: "3.14", "1,234",
-/// "12:30", "$3.50". Any other number ("1,2,3", "16:9") keeps its punctuation, which ends a phrase.
+/// "12:30". Any others ("1,2,3", "16:9", "1.2.3") keep their punctuation, which ends a phrase.
 fn expand_numbers(t: &str) -> String {
     let cs: Vec<char> = t.chars().collect();
     let digits_from = |i: usize| cs[i..].iter().take_while(|c| c.is_ascii_digit()).count();
@@ -451,9 +451,8 @@ fn expand_numbers(t: &str) -> String {
                 _ => break,
             }
         }
-        let money = i > 0 && matches!(cs[i - 1], '$' | '£' | '€');
         out.push(' ');
-        out.push_str(&joined_number(&parts, &seps, money).unwrap_or_else(|| {
+        out.push_str(&joined_number(&parts, &seps).unwrap_or_else(|| {
             // parseInt(d, 10): the correctly rounded double
             let words = |d: &String| number_words(d.parse().expect("digits"));
             let mut said = words(&parts[0]);
@@ -469,37 +468,34 @@ fn expand_numbers(t: &str) -> String {
 }
 
 /// A number written with points, commas or colons, as it is said; None when they don't make one number.
-fn joined_number(parts: &[String], seps: &[char], money: bool) -> Option<String> {
+fn joined_number(parts: &[String], seps: &[char]) -> Option<String> {
     let words = |d: &String| number_words(d.parse().expect("digits"));
-    // the minutes or cents after an hour or an amount: "", "oh five", "thirty"
-    let two_digits = |d: &String| match d.as_str() {
-        "00" => String::new(),
-        d if d.starts_with('0') => format!(" oh {}", ONES[usize::from(d.as_bytes()[1] - b'0')]),
-        _ => format!(" {}", words(d)),
-    };
     if seps == [':'] {
-        let time = parts[0].len() <= 2 && parts[1].len() == 2 && parts[0].parse::<u32>().is_ok_and(|h| h <= 24) && parts[1].as_str() < "60";
-        return time.then(|| words(&parts[0]) + &two_digits(&parts[1]));
-    }
-    // "1.2.3" (a version)
-    if seps.len() > 1 && seps.iter().all(|&c| c == '.') {
-        return Some(parts.iter().map(words).collect::<Vec<_>>().join(" point "));
+        let (hour, minutes) = (&parts[0], &parts[1]);
+        if hour.len() > 2 || minutes.len() != 2 || hour.parse::<u32>().is_ok_and(|h| h > 23) || minutes.as_str() > "59" {
+            return None;
+        }
+        return Some(words(hour) + &match minutes.strip_prefix('0') {
+            Some("0") => String::new(),
+            // the letter, as the clock is read: "oh" is an interjection, which hurries California English
+            Some(m) => format!(" o {}", words(&m.to_string())),
+            None => format!(" {}", words(minutes)),
+        });
     }
     // thousands, then perhaps a point
     let groups = seps.iter().take_while(|&&c| c == ',').count();
     let grouped = groups > 0;
-    if grouped && !(parts[0].len() <= 3 && groups < SCALES.len() && parts[1..=groups].iter().all(|p| p.len() == 3)) {
+    if grouped && !(parts[0].len() <= 3 && !parts[0].starts_with('0') && groups < SCALES.len() && parts[1..=groups].iter().all(|p| p.len() == 3)) {
         return None;
     }
     let whole = if grouped {
         let said: Vec<String> = (0..=groups).filter(|&k| parts[k].bytes().any(|b| b != b'0')).map(|k| words(&parts[k]) + SCALES[groups - k]).collect();
-        if said.is_empty() { "zero".into() } else { said.join(" ") }
+        said.join(" ")
     } else {
         words(&parts[0])
     };
     match &seps[groups..] {
         [] if grouped => Some(whole),
-        ['.'] if money && parts[groups + 1].len() == 2 => Some(whole + &two_digits(&parts[groups + 1])),
         ['.'] => Some(whole + " point " + &parts[groups + 1].bytes().map(|b| ONES[usize::from(b - b'0')]).collect::<Vec<_>>().join(" ")),
         _ => None,
     }
