@@ -412,14 +412,6 @@ input[type="range"]::-moz-range-thumb {
   border-color: var(--text-dim);
 }
 
-.transcription {
-  margin: 0;
-  font-size: 17px;
-  color: var(--text);
-  word-break: break-word;
-  min-height: 1.4em;
-}
-
 .dim {
   color: var(--text-dim);
   font-size: 13px;

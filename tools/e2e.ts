@@ -235,6 +235,9 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   const shown = await noticeText();
   logs.push(`[${tag}] skipped-symbols notice: ${shown}`);
   if (!/Not said/.test(shown) || !shown.includes("˥") || !shown.includes("˩")) errors.push(`[${tag}] typing IPA with tone letters showed no notice naming them: "${shown}"`);
+  // the notice keeps to its own row (the empty reading above it once pushed it onto the Speak button)
+  const below = await notice.evaluate((e) => e.getBoundingClientRect().bottom - e.parentElement!.getBoundingClientRect().bottom);
+  if (below > 1) errors.push(`[${tag}] the skipped-symbols notice hangs ${below.toFixed(1)} px out of its row, over the buttons`);
   await page.screenshot({ path: `${outDir}/${tag}-4-speak-skipped.png`, fullPage: true });
   // a long notice scrolls sideways, and the next one starts at its start
   const odd = (from: number) => Array.from({ length: 150 }, (_, i) => String.fromCodePoint(from + i)).join("");
