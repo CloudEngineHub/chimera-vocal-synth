@@ -34,7 +34,7 @@ export const roll: { notes: RollNote[] } = { notes: [] };
 
 export const DEFAULT_LYRICS = "Hello there, I am a voice made of air.";
 /** the opening words in each language (choosing the other language swaps one for the other) */
-const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", es: "Hola, soy una voz hecha de aire.", fi: "Hei, olen ilmasta tehty ääni." };
+const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", es: "Hola, soy una voz hecha de aire.", fi: "Hei, olen ilmasta tehty ääni.", pl: "Dzień dobry, jestem głosem zrobionym z powietrza." };
 
 /** sung when the lyrics are empty */
 const AH: Syllable = { text: "ah", onset: [], nucleus: { ipa: "ɑ", stress: 1 }, coda: [], wordEnd: true, phraseEnd: false };
@@ -90,7 +90,7 @@ function kept(): { lyrics: string; lang: Lang; own: OwnWords | null; dialect: Di
     const own = k.own as Partial<OwnWords> | null | undefined;
     return {
       lyrics: typeof k.lyrics === "string" ? k.lyrics : d.lyrics,
-      lang: k.lang === "tr" || k.lang === "es" || k.lang === "fi" ? k.lang : d.lang,
+      lang: typeof k.lang === "string" && isLatin(k.lang as Lang) ? (k.lang as Lang) : d.lang,
       own: typeof own?.lyrics === "string" && typeof own.lang === "string" && Object.hasOwn(DEFAULT_LYRICS_OF, own.lang) ? { lyrics: own.lyrics, lang: own.lang } : null,
       dialect: k.dialect === "rioplatense" || k.dialect === "castellano" ? k.dialect : d.dialect,
       tune: TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune,
@@ -161,7 +161,7 @@ export const useSing = create<SingState>((set, get) => ({
     const { lyrics, lang } = get();
     const asWritten = TUNES.some((t) => t.lyrics === lyrics);
     if (words !== undefined) {
-      // a demo song brings its words; one in a Latin-script language sets EN/TR/ES/FI to it (another
+      // a demo song brings its words; one in a Latin-script language sets the language chip to it (another
       // script is read by its own front end, so the language stays as chosen). The player's own
       // words and language come back with a mood
       const read: Lang = isLatin(song!.lang) ? song!.lang : lang;
@@ -440,7 +440,7 @@ export async function playTune(id: string, body: BodyMix, ready?: () => Promise<
   stopSinging();
   const token = demoToken;
   await ready?.();
-  // Turkish reads by rule: no English dictionary to wait for
+  // the other languages read by rule: no English dictionary to wait for
   if (useSing.getState().lang === "en")
     try {
       await g2p.load();

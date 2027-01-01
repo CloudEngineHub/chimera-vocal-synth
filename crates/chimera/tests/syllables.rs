@@ -260,6 +260,7 @@ fn digit_suffix_recovery_stays_in_the_spanish_front_end() {
     assert_eq!(n[0].coda.iter().map(|s| s.ipa.as_str()).collect::<Vec<_>>(), ["n"]);
     assert!(read("ǎn6", Lang::Tr).is_empty());
     assert!(read("ǎn6", Lang::Fi).is_empty());
+    assert!(read("ǎn6", Lang::Pl).is_empty());
 
     // Spanish keeps its own recovery, and numeric pinyin stays pinyin
     let hola2 = read("Hola2", Lang::Es);

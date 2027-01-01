@@ -321,7 +321,7 @@ describe("Sing mode, live keys", () => {
     sing().setLyrics("Hello there");
   });
 
-  test("the Tune menu lists the moods, then every song under its language; a Latin-script song sets EN/TR/ES/FI, another script leaves it", async () => {
+  test("the Tune menu lists the moods, then every song under its language; a Latin-script song sets the language, another script leaves it", async () => {
     const { TUNES, TUNE_MENU, SONG_LANG, isLatin } = await import("../src/song/tunes.ts");
     const { DEMO_SONGS } = await import("../src/wasm/engine.ts");
     const sing = useSing.getState;
@@ -331,8 +331,8 @@ describe("Sing mode, live keys", () => {
     for (const t of TUNES.filter((t) => t.lyrics !== undefined)) expect(SONG_LANG[t.name], t.name).toBeDefined();
     expect(Object.keys(SONG_LANG).every((n) => DEMO_SONGS.some((d) => d.name === n))).toBe(true);
     expect([byName("送别"), byName("さくら さくら"), byName("Ночной ветер"), byName("Daisy Bell")].map((t) => t.lang)).toEqual(["zh", "ja", "ru", "en"]);
-    // EN, TR and FI are what picking a song can set; the other scripts read themselves
-    expect((["en", "tr", "es", "fi", "zh", "ja", "ko", "ru"] as const).filter((l) => isLatin(l))).toEqual(["en", "tr", "es", "fi"]);
+    // these are what picking a song can set; the other scripts read themselves
+    expect((["en", "tr", "es", "fi", "pl", "zh", "ja", "ko", "ru"] as const).filter((l) => isLatin(l))).toEqual(["en", "tr", "es", "fi", "pl"]);
     // every tune once: the moods first, then the songs, each language's together under its heading
     expect(TUNE_MENU.map((e) => e.tune.id).sort()).toEqual(TUNES.map((t) => t.id).sort());
     const groups = TUNE_MENU.map((e) => e.group).filter((g, i, a) => a.indexOf(g) === i);
@@ -396,6 +396,12 @@ describe("Sing mode, live keys", () => {
       fourth().setLyrics(daisy.lyrics!);
       fourth().setTune("dreamy");
       expect(fourth().lyrics).toBe(daisy.lyrics!);
+      // a saved Polish song comes back; a language that isn't a name falls back to English
+      kept.set("chimera-sing", JSON.stringify({ lyrics: "ręka", lang: "pl", tune: "joyful" }));
+      const polish = await load();
+      expect([polish().lang, polish().syllables.map((s) => s.text)]).toEqual(["pl", ["rę", "ka"]]);
+      kept.set("chimera-sing", JSON.stringify({ lyrics: "ręka", lang: ["pl"], tune: "joyful" }));
+      expect((await load())().lang).toBe("en");
       // odd or older storage: no words of the player's to bring back, the song's stay
       for (const own of [undefined, null, "x", { lyrics: 3, lang: "es" }, { lyrics: "a", lang: "toString" }]) {
         kept.set("chimera-sing", JSON.stringify({ lyrics: daisy.lyrics, lang: "en", tune: daisy.id, own }));

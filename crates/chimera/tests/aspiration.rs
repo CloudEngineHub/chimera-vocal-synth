@@ -53,7 +53,7 @@ fn unaspirated_json_stop_repays_outside_the_spanish_path() {
         a.t1 - a.t0
     };
     let main_pair = pair(None, None);
-    for lang in [Lang::En, Lang::Tr, Lang::Fi] {
+    for lang in [Lang::En, Lang::Tr, Lang::Fi, Lang::Pl] {
         assert_eq!(vowel(&pair(Some(false), None), lang), vowel(&main_pair, lang), "{lang:?}");
     }
     // Spanish: the front end's unaspirated stop withholds the repay; explicit IPA ˭ keeps it
