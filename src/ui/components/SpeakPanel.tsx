@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { skippedLines } from "../skipped.ts";
 import { useStore } from "../store.ts";
 import { useSing } from "../singing.ts";
 import { speakText, speakPhrases, stopSpeaking, onPlan, currentPlan, spokenWordNow, speakingNow, useSpeech } from "../speech.ts";
 import { mouthWords } from "../mouthWords.ts";
-import { tokenizeIpa, type Lang } from "../../wasm/engine.ts";
+import { tokenizeIpa, type DialectPreset, type Lang } from "../../wasm/engine.ts";
 import { Menu, Slider } from "./Controls.tsx";
 import { Chip, Screen } from "./Screen.tsx";
 import { LangPick } from "./LangPick.tsx";
 import { ActionBar, PrimaryButton } from "./ActionBar.tsx";
+import { WordsField } from "./WordsField.tsx";
 import { ScoreView, planNow } from "./ScoreView.tsx";
 import { TubeView } from "./TubeView.tsx";
 import { Stroboscope } from "./Stroboscope.tsx";
@@ -17,9 +18,22 @@ import { V } from "../colors.ts";
 import { engine } from "../../audio/AudioEngine.ts";
 import { inPlugin } from "../../audio/pluginBridge.ts";
 
+const CALIFORNIA_EXAMPLE = "We could grab coffee on the way home.";
 const EXAMPLES: Record<Lang, string[]> = {
-  en: ["Hello. Can you hear me?", "She sells sea shells by the sea shore.", "Every sound here is air moving through a throat.", "The quick brown fox jumps over the lazy dog."],
+  en: [
+    "Hello. Can you hear me?",
+    "She sells sea shells by the sea shore.",
+    "Every sound here is air moving through a throat.",
+    "The quick brown fox jumps over the lazy dog.",
+    // written for California English (the ?voice=california link opens on the first)
+    "We could grab coffee on the way home.",
+    "Wait, did you just say you got a new job?",
+    "I put the blue bag in the back of the van.",
+    "Hey, I thought you were coming over after work. Do you still want to go?",
+  ],
   tr: ["Merhaba, nasılsın?", "Bugün hava çok güzel.", "Türkçe konuşabiliyor musun?", "Şu köşe yaz köşesi, şu köşe kış köşesi."],
+  es: ["Hola. ¿Me oyes?", "El rápido zorro marrón salta sobre el perro perezoso.", "Cada sonido es aire que pasa por una garganta.", "En medio de la guerra, el país luchaba por mantener un caldo caliente."],
+  fi: ["Hei, kuuletko minua?", "Revontulet leiskuvat talven yllä.", "Vesihiisi sihisi hississä.", "Yöllä Suomi soi hiljaa.", "Ärrän kierrän ympäri orren, ässän pistän taskuun."],
   pl: ["Dzień dobry, jak się masz?", "Dziękuję bardzo.", "Czy mówisz po polsku?", "Trzej szczęśliwi chłopcy grzybów szukają w trzcinie."],
 };
 
@@ -136,7 +150,6 @@ function useSpeaking(): boolean {
   return on;
 }
 
-/** Speak mode's right column: the speak button, what to say, the gestural score, the consonant chart, the tube and folds. */
 /** In the plugin: the lines a note says, with the next one marked. */
 function Lines() {
   const lines = useSpeech((s) => s.lines);
@@ -157,15 +170,20 @@ function Lines() {
   );
 }
 
+/** Speak mode's right column: what to say and the button that says it, the gestural score, the consonant chart, the tube and folds. */
 export function SpeakRight() {
   const body = useStore((s) => s.body);
   const f0 = useStore((s) => s.source.f0);
   const start = useStore((s) => s.start);
   // one language for Speak and Sing, kept with Sing's words
-  const lang = useSing((s) => s.lang);
+  const songLang = useSing((s) => s.lang);
   const setLang = useSing((s) => s.setLang);
+  const dialect = useSing((s) => s.dialect);
+  const setDialect = useSing((s) => s.setDialect);
+  const preview = useSpeech((s) => s.openInEnglish);
+  const lang = preview ? "en" : songLang;
   // kept in a store, so the plugin saves them with the project and reads them on the audio thread
-  const { text, ipa, rate, edit } = useSpeech();
+  const { text, ipa, california, rate, edit } = useSpeech();
   const setText = (v: string) => edit({ text: v });
   const setIpa = (v: boolean) => edit({ ipa: v });
   const setRate = (v: number) => edit({ rate: v });
@@ -177,24 +195,33 @@ export function SpeakRight() {
   // in the browser each visit starts afresh, on the first example of the words' language (the
   // plugin's box is the project's, so it stays)
   useEffect(() => {
-    if (!inPlugin) edit({ text: EXAMPLES[lang][0], ipa: false, rate: 1 });
+    if (!inPlugin) edit({ text: preview ? CALIFORNIA_EXAMPLE : EXAMPLES[lang][0], ipa: false, rate: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // in IPA mode: the symbols in the box that the voice will not say, updated as the text changes
   const skipped = useMemo(() => (ipa ? skippedLines(text) : []), [ipa, text]);
 
+  // the line of how it's read, or of what isn't said, starts at its start, wherever the last one was left scrolled
+  const reading = useRef<HTMLDivElement>(null);
+  const unsaid = skipped.map((l) => l.symbols.join(" ")).join();
+  useEffect(() => {
+    for (const line of reading.current!.children) line.scrollLeft = 0;
+  }, [trans, unsaid]);
+
   const speak = async () => {
     // the plugin says the next line, as a note would
     if (inPlugin) return engine.pluginSpeak();
     setBusy(true);
-    try {
+    await speakText(text, { ipa, california, lang, dialect, body, rate, f0 }, async () => {
       await start();
       // the audio didn't start (the error shows on the bar): speaking would only light Stop
-      if (!useStore.getState().started) return;
-      await speakText(text, { ipa, lang, body, rate, f0 });
-    } finally {
-      setBusy(false);
-    }
+      if (!useStore.getState().started) throw new Error("no audio");
+    })
+      // a failed start shows on the bar; anything after it is a bug, and stays in the console
+      .catch((e) => {
+        if (useStore.getState().started) console.error(e);
+      })
+      .finally(() => setBusy(false));
   };
   const pad = async (c: string) => {
     if (inPlugin) return engine.pluginSayIpa(`ˈ${vowel}${c}${vowel}`);
@@ -208,13 +235,50 @@ export function SpeakRight() {
   const pickLang = (l: Lang) => {
     if (l === lang && !ipa) return;
     if (l !== lang && EXAMPLES[lang].includes(text)) setText(EXAMPLES[l][0]);
+    useSpeech.setState({ openInEnglish: false });
     setLang(l);
     setIpa(false);
   };
+  // one more way to read the box, beside the languages: it lights instead of them
+  const ipaChip = (
+    <Chip on={ipa} onClick={() => setIpa(!ipa)} aria-label="Text is IPA" title="The text is IPA">
+      IPA
+    </Chip>
+  );
+  const pickDialect = (d: DialectPreset) => setDialect(d);
+
+  const say = (
+    <div className="say">
+      <WordsField
+        value={text}
+        onChange={setText}
+        onSubmit={() => void speak()}
+        spellCheck={!ipa}
+        lang={ipa ? undefined : lang}
+        label={ipa ? "IPA to speak" : "Text to speak"}
+        placeholder={ipa ? "Type IPA, for example ˈhɛloʊ" : inPlugin ? "One line per note" : "Type something to say"}
+      />
+      {/* one line, however much there is to read: it scrolls sideways, and the button under it stays put */}
+      <div ref={reading} className="say-read">
+        <p className="transcription" aria-live="polite" title={trans || undefined}>
+          {trans && !skipped.length ? `/${trans}/` : ""}
+        </p>
+        <div className="say-skipped" aria-live="polite">
+          {skipped.map((l) => (
+            <p key={l.what}>
+              {l.what}: <span className="say-skipped-sym">{l.symbols.join(" ")}</span>
+            </p>
+          ))}
+        </div>
+      </div>
+      {inPlugin && <Lines />}
+    </div>
+  );
 
   return (
     <div className="right right-speak">
-      <ActionBar label="Speak" onSpace={press}>
+      {/* the plugin's words, a line to a note, have a screen of their own */}
+      <ActionBar label="Speak" onSpace={press} above={inPlugin ? undefined : say}>
         <PrimaryButton label="Speak" playing={speaking} busy={busy ? "Preparing…" : null} onClick={press} />
         {/* puts an example in the box: the menu always reads Examples, since the box shows the words */}
         {!inPlugin && (
@@ -228,47 +292,21 @@ export function SpeakRight() {
         <div className="act-slider">
           <Slider label="Rate" value={rate} min={0.5} max={1.8} onChange={setRate} format={(v) => `${v.toFixed(2)}×`} />
         </div>
-        {/* the plugin reads Latin script as English (other scripts by their own front ends) */}
-        {!inPlugin && <LangPick value={lang} onChange={pickLang} off={ipa} />}
-        <Chip on={ipa} onClick={() => setIpa(!ipa)}>
-          Text is IPA
-        </Chip>
+        {/* the plugin reads all text as English */}
+        {inPlugin ? (
+          ipaChip
+        ) : (
+          <LangPick value={lang} onChange={pickLang} off={ipa} dialect={dialect} onDialectChange={pickDialect}>
+            {ipaChip}
+          </LangPick>
+        )}
       </ActionBar>
-      <Screen className="s-say" label="What to say">
-        <div className={`say${inPlugin ? " say-lined" : ""}`}>
-          <div className="say-row">
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void speak();
-                e.stopPropagation();
-              }}
-              rows={2}
-              spellCheck={!ipa}
-              lang={ipa ? undefined : lang}
-              aria-label={ipa ? "IPA to speak" : "Text to speak"}
-              placeholder={ipa ? "Type IPA, for example ˈhɛloʊ" : inPlugin ? "One line per note" : "Type something for the voice to say"}
-            />
-          </div>
-          <div className="say-row">
-            <div className="say-read">
-              <p className="transcription" aria-live="polite">
-                {trans ? `/${trans}/` : ""}
-              </p>
-              <div className="say-skipped" aria-live="polite">
-                {skipped.map((l) => (
-                  <p key={l.what}>
-                    {l.what}: <span className="say-skipped-sym">{l.symbols.join(" ")}</span>
-                  </p>
-                ))}
-              </div>
-            </div>
-          </div>
-          {inPlugin && <Lines />}
-        </div>
-      </Screen>
-      <Screen className="s-score" title="Gestural score">
+      {inPlugin && (
+        <Screen className="s-say" label="What to say">
+          {say}
+        </Screen>
+      )}
+      <Screen watch className="s-score" title="Gestural score">
         <ScoreView />
       </Screen>
       <Screen
@@ -287,10 +325,10 @@ export function SpeakRight() {
       >
         <ConsonantChart onPad={(c) => void pad(c)} />
       </Screen>
-      <Screen className="s-tube" title="Tube" sub="Glottis to lips">
+      <Screen watch className="s-tube" title="Tube" sub="Glottis to lips">
         <TubeView />
       </Screen>
-      <Screen className="s-folds" title="Vocal folds" sub="Slowed 100×">
+      <Screen watch className="s-folds" title="Vocal folds" sub="Slowed 100×">
         <Stroboscope />
       </Screen>
     </div>

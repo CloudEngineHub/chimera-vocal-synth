@@ -4,7 +4,7 @@
 
 use super::syllables::WordSource;
 use super::{Intonation, Segment};
-use serde::{Deserialize, Serialize};
+pub use super::Phrase;
 use std::collections::HashMap;
 
 fn arpa(base: &str) -> Option<&'static str> {
@@ -81,22 +81,6 @@ fn reduce_vowel(ipa: &str) -> Option<&'static str> {
     })
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Phrase {
-    pub segments: Vec<Segment>,
-    pub intonation: Intonation,
-    /// pause after the phrase (s)
-    pub pause: f64,
-    /// the words said, one per word end in `segments`
-    pub words: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct EnglishG2P {
-    dict: Option<HashMap<String, String>>,
-}
-
 /// JS `\s` (and what `String.prototype.trim` removes).
 pub(crate) fn js_is_space(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\u{B}' | '\u{C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}')
@@ -104,6 +88,11 @@ pub(crate) fn js_is_space(c: char) -> bool {
 
 pub(crate) fn is_phrase_punct(c: char) -> bool {
     matches!(c, '.' | '!' | '?' | ';' | ':' | ',')
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct EnglishG2P {
+    dict: Option<HashMap<String, String>>,
 }
 
 impl EnglishG2P {
@@ -130,8 +119,20 @@ impl EnglishG2P {
 
     /// Text → phrases of segments.
     pub fn to_phrases(&self, text: &str) -> Vec<Phrase> {
-        let mut phrases: Vec<Phrase> = Vec::new();
-        let normalized = expand_numbers(&text.replace('’', "'"));
+        let mut phrases = Vec::new();
+        self.for_each_phrase(&text.to_lowercase(), |_, _| None, |phrase, _| phrases.push(phrase));
+        phrases
+    }
+
+    /// Let the style see the spelling and neighbours before allophones and the
+    /// delimiter before deciding whether this is a continuation or a stop.
+    pub(super) fn for_each_phrase(
+        &self,
+        text: &str,
+        name: fn(&[String], usize) -> Option<Vec<Segment>>,
+        mut say: impl FnMut(Phrase, &str),
+    ) {
+        let normalized = expand_numbers(&normalize_apostrophes(text));
         // split on phrase punctuation, keeping the delimiter
         let parts = split_keeping(&normalized, is_phrase_punct);
         let mut words: Vec<String> = Vec::new();
@@ -139,18 +140,7 @@ impl EnglishG2P {
             if words.is_empty() {
                 return;
             }
-            let mut segs: Vec<Segment> = Vec::new();
-            // the words said: a token with no sound ("--", a lone apostrophe) is left out, so
-            // the n-th word ends at the n-th word end
-            let mut said: Vec<String> = Vec::new();
-            for w in words.iter() {
-                let mut ws = self.word(w, true);
-                let Some(last) = ws.last_mut() else { continue };
-                last.word_end = Some(true);
-                segs.append(&mut ws);
-                said.push(w.clone());
-            }
-            apply_allophones(&mut segs);
+            let (segs, said) = self.said(words, name);
             let q = delim.contains('?');
             let pause = if delim.contains(['.', '!', '?']) {
                 0.35
@@ -161,25 +151,52 @@ impl EnglishG2P {
             };
             words.clear();
             if !segs.is_empty() {
-                phrases.push(Phrase { segments: segs, intonation: if q { Intonation::Question } else { Intonation::Statement }, pause, words: said });
+                say(Phrase { segments: segs, intonation: if q { Intonation::Question } else { Intonation::Statement }, pause, words: said }, delim);
             }
         };
         for part in &parts {
             if !part.is_empty() && part.chars().all(is_phrase_punct) {
                 flush(part, &mut words);
             } else {
-                let lower = part.to_lowercase();
-                words.extend(lower.split(|c: char| !(c.is_ascii_lowercase() || c == '\'' || c == '-')).filter(|w| !w.is_empty()).map(str::to_string));
+                words.extend(part.split(|c: char| !(c.is_ascii_alphabetic() || c == '\'' || c == '-'))
+                    .filter(|w| !w.is_empty())
+                    .map(str::to_string));
             }
         }
         flush("", &mut words);
-        phrases
+    }
+
+    /// Words (lower case) → their segments as speech says them (weak forms, then the allophones),
+    /// each word ending at a word end, and the words said: a token with no sound ("--", a lone
+    /// apostrophe) is left out, so the n-th word ends at the n-th word end.
+    /// `name` lets a reading (California) say a word its own way from the spelling and its
+    /// neighbours; `None` falls back to the lexicon.
+    fn said(&self, words: &[String], name: fn(&[String], usize) -> Option<Vec<Segment>>) -> (Vec<Segment>, Vec<String>) {
+        let mut segs: Vec<Segment> = Vec::new();
+        let mut said: Vec<String> = Vec::new();
+        for (i, w) in words.iter().enumerate() {
+            let mut ws = name(words, i).unwrap_or_else(|| self.word(w, true));
+            let Some(last) = ws.last_mut() else { continue };
+            last.word_end = Some(true);
+            segs.append(&mut ws);
+            said.push(w.to_ascii_lowercase());
+        }
+        apply_allophones(&mut segs);
+        (segs, said)
+    }
+
+    /// A stretch of text inside another language's phrase, read as `to_phrases` reads English
+    /// (numbers said as words, weak forms, allophones): its segments and the words said.
+    pub fn speak_words(&self, text: &str) -> (Vec<Segment>, Vec<String>) {
+        let lower = expand_numbers(&normalize_apostrophes(text)).to_lowercase();
+        let words: Vec<String> = lower.split(|c: char| !(c.is_ascii_lowercase() || c == '\'' || c == '-')).filter(|w| !w.is_empty()).map(str::to_string).collect();
+        self.said(&words, |_, _| None)
     }
 
     /// One word → segments with lexical stress. `reduce`: weak forms of function words (speech).
     pub fn word(&self, w: &str, reduce: bool) -> Vec<Segment> {
-        let lower = w.to_lowercase();
-        let clean = lower.trim_matches('\'');
+        let lower = normalize_apostrophes(w).to_lowercase();
+        let clean = lower.trim_matches(['\'', '‘']);
         let entry = homograph(clean).or_else(|| self.dict.as_ref().and_then(|d| d.get(clean)).map(String::as_str));
         if let Some(entry) = entry.filter(|e| !e.is_empty()) {
             let mut segs = arpabet_to_segments(entry);
@@ -198,11 +215,75 @@ impl EnglishG2P {
             }
             return segs;
         }
-        // hyphenated compounds
+        // hyphenated compounds (before possessive recovery so exact dictionary parts like
+        // `grandmother's` win over whole-compound stem stripping)
         if clean.contains('-') {
-            return clean.split('-').flat_map(|p| self.word(p, reduce)).collect();
+            let split_src = if !lower.starts_with('\'') && lower.ends_with("s'") { lower.as_str() } else { clean };
+            let mut segments = Vec::new();
+            for part in split_src.split('-') {
+                let mut component = self.word(part, reduce);
+                if reduce && !segments.is_empty() && let Some(first) = component.first_mut() {
+                    first.component_start = true;
+                }
+                segments.append(&mut component);
+            }
+            return segments;
+        }
+        // possessive `'s` / `s'` on a dictionary stem ("silicon's", "memory's", "womens'")
+        if let Some(segs) = self.possessive(&lower, clean) {
+            return segs;
         }
         letter_to_sound(clean)
+    }
+
+    /// Possessive `'s` or plural possessive `s'` missing from CMUdict whose stem is in the dictionary.
+    fn possessive(&self, lower: &str, clean: &str) -> Option<Vec<Segment>> {
+        let dict = self.dict.as_ref()?;
+        let stem = clean.strip_suffix("'s").or_else(|| {
+            (!lower.starts_with('\'') && lower.ends_with("s'") && !clean.ends_with("ss"))
+                .then(|| clean.strip_suffix('s'))
+                .flatten()
+        })?;
+        if stem.len() < 2 {
+            return None;
+        }
+        let entry = homograph(stem).or_else(|| dict.get(stem).map(String::as_str))?;
+        if entry.is_empty() {
+            return None;
+        }
+        let mut segs = arpabet_to_segments(entry);
+        append_s(&mut segs);
+        Some(segs)
+    }
+}
+
+/// Normalise curly right apostrophes (`’`, U+2019) to ASCII `'`. Shared by `EnglishG2P::word`,
+/// `EnglishG2P::to_phrases`, and `syllables::read_lyrics` so curly apostrophes (`silicon’s`,
+/// `womens’`, `don’t`) read identically across Word, Speak, and Sing without feeding `‘` (U+2018)
+/// into Sing's tokeniser (which would steal `‘nǐ’` and `в ‘доме’` from Mandarin/Russian).
+pub(crate) fn normalize_apostrophes(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains('’') { s.replace('’', "'").into() } else { s.into() }
+}
+
+fn is_sibilant(ipa: &str) -> bool {
+    matches!(ipa, "s" | "z" | "ʃ" | "ʒ" | "tʃ" | "dʒ")
+}
+
+fn push_seg(segs: &mut Vec<Segment>, ipa: &str) {
+    segs.push(Segment { ipa: ipa.to_string(), stress: Some(0), ..Default::default() });
+}
+
+/// Appends the English `'s`/`s'` voicing allomorph: /ɪz/ after sibilants, /s/ after voiceless
+/// obstruents, /z/ otherwise.
+pub(super) fn append_s(segs: &mut Vec<Segment>) {
+    match segs.last().map(|s| s.ipa.as_str()) {
+        Some(last) if is_sibilant(last) => {
+            push_seg(segs, "ɪ");
+            push_seg(segs, "z");
+        }
+        Some("p" | "t" | "k" | "f" | "θ") => push_seg(segs, "s"),
+        Some(_) => push_seg(segs, "z"),
+        None => {}
     }
 }
 
@@ -214,11 +295,30 @@ impl WordSource for EnglishG2P {
 
 /// `s.split(/(<class>+)/)`: the pieces between runs of delimiter characters, with the runs.
 pub(crate) fn split_keeping(s: &str, delim: fn(char) -> bool) -> Vec<String> {
+    split_keeping_impl(s, delim, false)
+}
+
+/// `split_keeping`, preserving a period between digits as a decimal point. Used by Spanish only:
+/// English's `expand_numbers` has already said its points as words.
+pub(crate) fn split_keeping_preserve_decimal(s: &str, delim: fn(char) -> bool) -> Vec<String> {
+    split_keeping_impl(s, delim, true)
+}
+
+fn split_keeping_impl(s: &str, delim: fn(char) -> bool, preserve_decimal: bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
         if !delim(c) {
+            cur.push(c);
+            continue;
+        }
+        // a period between two digits is a decimal point, not a sentence break ("2.5")
+        if preserve_decimal
+            && c == '.'
+            && cur.chars().last().is_some_and(|p| p.is_ascii_digit())
+            && chars.peek().is_some_and(|n| n.is_ascii_digit())
+        {
             cur.push(c);
             continue;
         }
@@ -275,7 +375,7 @@ fn apply_allophones(segs: &mut [Segment]) {
         let s = &mut segs[i];
         // /t d/ between a vowel and an unstressed vowel → tap ("water", "ladder", "got it"), but not
         // at the start of a word ("were disputing" keeps its /d/)
-        if (s.ipa == "t" || s.ipa == "d") && pv && nv && !next_stressed && !prev_word_end {
+        if (s.ipa == "t" || s.ipa == "d") && pv && nv && !next_stressed && !prev_word_end && !s.component_start {
             s.ipa = "ɾ".into();
         }
     }
@@ -293,6 +393,7 @@ fn apply_allophones(segs: &mut [Segment]) {
 
 // ---------------------------------------------------------------- numbers
 const ONES: [&str; 20] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const SCALES: [&str; 5] = ["", " thousand", " million", " billion", " trillion"];
 const TENS: [&str; 10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 fn number_words(n: f64) -> String {
     if n < 20.0 {
@@ -321,29 +422,83 @@ fn js_integer_to_string(n: f64) -> String {
     }
     format!("{n:e}").replacen('e', "e+", 1)
 }
+/// Numbers as words. A point, comma or colon inside one is part of it, not a pause: "3.14", "1,234",
+/// "12:30". Any others ("1,2,3", "16:9", "1.2.3") keep their punctuation, which ends a phrase.
 fn expand_numbers(t: &str) -> String {
+    let cs: Vec<char> = t.chars().collect();
+    let digits_from = |i: usize| cs[i..].iter().take_while(|c| c.is_ascii_digit()).count();
     let mut out = String::with_capacity(t.len());
-    let mut digits = String::new();
-    let emit = |digits: &mut String, out: &mut String| {
-        if !digits.is_empty() {
+    let mut i = 0;
+    while i < cs.len() {
+        if !cs[i].is_ascii_digit() {
+            out.push(cs[i]);
+            i += 1;
+            continue;
+        }
+        // digits joined by single points, commas or colons
+        let mut parts: Vec<String> = Vec::new();
+        let mut seps: Vec<char> = Vec::new();
+        let mut end = i;
+        loop {
+            let n = digits_from(end);
+            parts.push(cs[end..end + n].iter().collect());
+            end += n;
+            match cs.get(end) {
+                Some(&c @ ('.' | ',' | ':')) if cs.get(end + 1).is_some_and(char::is_ascii_digit) => {
+                    seps.push(c);
+                    end += 1;
+                }
+                _ => break,
+            }
+        }
+        out.push(' ');
+        out.push_str(&joined_number(&parts, &seps).unwrap_or_else(|| {
             // parseInt(d, 10): the correctly rounded double
-            let n: f64 = digits.parse().expect("digits");
-            out.push(' ');
-            out.push_str(&number_words(n));
-            out.push(' ');
-            digits.clear();
-        }
-    };
-    for c in t.chars() {
-        if c.is_ascii_digit() {
-            digits.push(c);
-        } else {
-            emit(&mut digits, &mut out);
-            out.push(c);
-        }
+            let words = |d: &String| number_words(d.parse().expect("digits"));
+            let mut said = words(&parts[0]);
+            for (sep, part) in seps.iter().zip(&parts[1..]) {
+                said += &format!(" {sep} {}", words(part));
+            }
+            said
+        }));
+        out.push(' ');
+        i = end;
     }
-    emit(&mut digits, &mut out);
     out
+}
+
+/// A number written with points, commas or colons, as it is said; None when they don't make one number.
+fn joined_number(parts: &[String], seps: &[char]) -> Option<String> {
+    let words = |d: &String| number_words(d.parse().expect("digits"));
+    if seps == [':'] {
+        let (hour, minutes) = (&parts[0], &parts[1]);
+        if hour.len() > 2 || minutes.len() != 2 || hour.parse::<u32>().is_ok_and(|h| h > 23) || minutes.as_str() > "59" {
+            return None;
+        }
+        return Some(words(hour) + &match minutes.strip_prefix('0') {
+            Some("0") => String::new(),
+            // the letter, as the clock is read: "oh" is an interjection, which hurries California English
+            Some(m) => format!(" o {}", words(&m.to_string())),
+            None => format!(" {}", words(minutes)),
+        });
+    }
+    // thousands, then perhaps a point
+    let groups = seps.iter().take_while(|&&c| c == ',').count();
+    let grouped = groups > 0;
+    if grouped && !(parts[0].len() <= 3 && !parts[0].starts_with('0') && groups < SCALES.len() && parts[1..=groups].iter().all(|p| p.len() == 3)) {
+        return None;
+    }
+    let whole = if grouped {
+        let said: Vec<String> = (0..=groups).filter(|&k| parts[k].bytes().any(|b| b != b'0')).map(|k| words(&parts[k]) + SCALES[groups - k]).collect();
+        said.join(" ")
+    } else {
+        words(&parts[0])
+    };
+    match &seps[groups..] {
+        [] if grouped => Some(whole),
+        ['.'] => Some(whole + " point " + &parts[groups + 1].bytes().map(|b| ONES[usize::from(b - b'0')]).collect::<Vec<_>>().join(" ")),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------- letter-to-sound fallback

@@ -111,6 +111,10 @@ impl CreatureSim for Songbird {
         self.net.set_port_area(self.v_r, a);
         self.net.step()
     }
+    fn flush_tiny(&mut self) {
+        self.lab_l.flush_tiny();
+        self.lab_r.flush_tiny();
+    }
     fn source_state(&self, out: &mut Vec<(&'static str, f64)>) {
         out.clear();
         out.push(("left", self.lab_l.opening));
@@ -160,6 +164,7 @@ pub fn def() -> CreatureDef {
         blurb: "Two independent labial pairs in the syrinx, one per bronchus, each with its own pitch; a throat cavity tracks the note.",
         role: "Shimmering two-note leads, arpeggio trills, glitchy chirps",
         oversample: 4,
+        min_rate: None,
         gate_times: Some(GateTimes { attack: 0.004, release: 0.012 }),
         params: vec![
             ParamDef::new("pitch", "Pitch, left voice", 400.0, 9000.0, 2600.0).unit("Hz").log().smooth(0.008).pitch(),

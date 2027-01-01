@@ -6,6 +6,8 @@
  * same stand-in: a second file mocking the engine module would replace this one's mid-run.
  */
 import { describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { initEngine, WasmVoice } from "./harness.ts";
 import type { Gesture } from "../src/wasm/types.ts";
 const MALE = { female: 0, child: 0 };
@@ -18,10 +20,13 @@ const FS = 48000;
 let voice = new WasmVoice(FS);
 /** what the worklet answers when a scheduled plan starts (singing.ts registers one at import) */
 let planned: (m: { type: "planned"; id: number; t0: number; end: number }) => void = () => {};
+/** what the store does when the audio is rebuilt lighter (an overloaded device) */
+let rebuilt: () => void = () => {};
 const fakeEngine = {
   latest: null,
   voiceClock: () => voice.clock,
   onPlanned: (f: typeof planned) => ((planned = f), () => {}),
+  onRebuilt: (f: () => void) => ((rebuilt = f), () => {}),
   scheduleGestures: (gs: Gesture[], lead = 0.006) => {
     voice.schedule(gs, lead);
   },
@@ -192,6 +197,24 @@ describe("Sing mode, live keys", () => {
     expect(sing().lyrics).toBe("typed during the song");
   });
 
+  test("changing the accent while a tune plays stops it and reads the lyrics in the new accent", async () => {
+    voice = new WasmVoice(FS);
+    const sing = useSing.getState;
+    sing().setLang("es");
+    sing().setDialect("neutro");
+    sing().setLyrics("llave");
+    expect(sing().syllables[0].onset[0].ipa).toBe("ʝ");
+    await playTune("joyful", MALE, () => Promise.resolve());
+    expect(sing().playing).toBe("joyful");
+    sing().setDialect("rioplatense");
+    expect(sing().playing).toBeNull();
+    expect(sing().syllables[0].onset[0].ipa).toBe("ʃ");
+    sing().setDialect("neutro");
+    sing().setLang("en");
+    sing().setTune("dreamy");
+    sing().setLyrics("Hello there");
+  });
+
   test("a run's hooks: no start for a run stopped while starting; a stop from anywhere is reported", async () => {
     // Video's clip lives in these: it once began recording for a start that had been cancelled
     voice = new WasmVoice(FS);
@@ -220,8 +243,19 @@ describe("Sing mode, live keys", () => {
 
   test("every demo song can be chosen and sings its own words a syllable to a note; the player's words come back with a mood", async () => {
     // #87's tunes menu left out the contributed demo songs ("Ночной ветер", Daisy Bell)
-    const { DEMO_SONGS } = await import("../src/wasm/engine.ts");
+    const { DEMO_SONGS, MandarinLexicon } = await import("../src/wasm/engine.ts");
     const { TUNES } = await import("../src/song/tunes.ts");
+    // 送别 is in Han characters, read with the lexicon the page fetches (/data/mandarin.txt.gz).
+    // Bun has no DecompressionStream, so serve the file already inflated as the page would receive
+    // it from a server that sends Content-Encoding: gzip. Put fetch back for the files after this one.
+    const realFetch = globalThis.fetch;
+    try {
+      const lexicon = gunzipSync(readFileSync(new URL("../public/data/mandarin.txt.gz", import.meta.url))).toString();
+      globalThis.fetch = (async () => new Response(lexicon)) as unknown as typeof fetch;
+      await new MandarinLexicon().load(new URL("../public/data/mandarin.txt.gz", import.meta.url).href);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
     const melodies = TUNES.map((t) => JSON.stringify(t.phrases.flat()));
     for (const d of DEMO_SONGS) expect(melodies).toContain(JSON.stringify(d.notes.map(([m, b]) => [m, b])));
     const songs = TUNES.filter((t) => t.lyrics !== undefined);
@@ -285,6 +319,95 @@ describe("Sing mode, live keys", () => {
     sing().setLang("en");
     sing().setTune("dreamy");
     sing().setLyrics("Hello there");
+  });
+
+  test("the Tune menu lists the moods, then every song under its language; a Latin-script song sets EN/TR/ES/FI, another script leaves it", async () => {
+    const { TUNES, TUNE_MENU, SONG_LANG, isLatin } = await import("../src/song/tunes.ts");
+    const { DEMO_SONGS } = await import("../src/wasm/engine.ts");
+    const sing = useSing.getState;
+    const byName = (n: string) => TUNES.find((t) => t.name === n)!;
+    // each demo song's language is declared (a song added to the engine's catalog needs a line in
+    // SONG_LANG), and every one the menu lists as a song has one
+    for (const t of TUNES.filter((t) => t.lyrics !== undefined)) expect(SONG_LANG[t.name], t.name).toBeDefined();
+    expect(Object.keys(SONG_LANG).every((n) => DEMO_SONGS.some((d) => d.name === n))).toBe(true);
+    expect([byName("送别"), byName("さくら さくら"), byName("Ночной ветер"), byName("Daisy Bell")].map((t) => t.lang)).toEqual(["zh", "ja", "ru", "en"]);
+    // EN, TR and FI are what picking a song can set; the other scripts read themselves
+    expect((["en", "tr", "es", "fi", "pl", "zh", "ja", "ko", "ru"] as const).filter((l) => isLatin(l))).toEqual(["en", "tr", "es", "fi", "pl"]);
+    // every tune once: the moods first, then the songs, each language's together under its heading
+    expect(TUNE_MENU.map((e) => e.tune.id).sort()).toEqual(TUNES.map((t) => t.id).sort());
+    const groups = TUNE_MENU.map((e) => e.group).filter((g, i, a) => a.indexOf(g) === i);
+    expect(groups[0]).toBe("Tunes, any words");
+    for (const g of groups) {
+      const at = TUNE_MENU.map((e, i) => (e.group === g ? i : -1)).filter((i) => i >= 0);
+      expect(at[at.length - 1] - at[0] + 1, g).toBe(at.length);
+    }
+    expect(TUNE_MENU.filter((e) => e.group === "Tunes, any words").every((e) => e.tune.lang === undefined)).toBe(true);
+    expect(TUNE_MENU.find((e) => e.tune.name === "送别")!.group).toBe("Songs in Mandarin");
+    expect(TUNE_MENU.find((e) => e.tune.name === "Daisy Bell")!.group).toBe("Songs in English");
+    // under TR, a song in Han script brings its words and leaves TR lit (Speak's language too)
+    sing().setTune("joyful");
+    sing().setLyrics("çok güzel");
+    sing().setLang("tr");
+    sing().setTune(byName("送别").id);
+    expect(sing().lyrics).toBe(byName("送别").lyrics!);
+    expect(sing().lang).toBe("tr");
+    // a Latin-script song sets EN; a mood brings back the player's words and TR
+    sing().setTune(byName("Daisy Bell").id);
+    expect(sing().lang).toBe("en");
+    sing().setTune("joyful");
+    expect(sing().lyrics).toBe("çok güzel");
+    expect(sing().lang).toBe("tr");
+    sing().setLang("en");
+    sing().setTune("dreamy");
+    sing().setLyrics("Hello there");
+  });
+
+  test("after a demo song and a reload, a mood brings back the player's words and language", async () => {
+    // a page load: the module again (its own store), over the storage the last one left
+    const kept = new Map<string, string>();
+    const at = [planned, rebuilt] as const;
+    const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
+    let n = 0;
+    const load = async () => ((await import(`../src/ui/singing.ts?load=${++n}`)) as typeof import("../src/ui/singing.ts")).useSing.getState;
+    try {
+      const { TUNES } = await import("../src/song/tunes.ts");
+      const [daisy, night] = ["Daisy Bell", "Ночной ветер"].map((n) => TUNES.find((t) => t.name === n)!);
+      const first = await load();
+      first().setLang("es");
+      first().setLyrics("mis palabras");
+      first().setTune(daisy.id);
+      const second = await load();
+      expect([second().tune, second().lang, second().lyrics]).toEqual([daisy.id, "en", daisy.lyrics!]);
+      // another song after the reload doesn't take the first one's words for the player's
+      second().setTune(night.id);
+      const third = await load();
+      third().setTune("joyful");
+      expect([third().lang, third().lyrics]).toEqual(["es", "mis palabras"]);
+      expect(JSON.parse(kept.get("chimera-sing")!).own).toBeNull();
+      // a song's words cleared or typed over are the player's: the ones from before it don't return
+      third().setTune(daisy.id);
+      third().setLyrics("");
+      third().setLyrics("nuevas");
+      const fourth = await load();
+      fourth().setTune("joyful");
+      expect(fourth().lyrics).toBe("nuevas");
+      expect(JSON.parse(kept.get("chimera-sing")!).own).toBeNull();
+      fourth().setLyrics(daisy.lyrics!);
+      fourth().setTune("dreamy");
+      expect(fourth().lyrics).toBe(daisy.lyrics!);
+      // odd or older storage: no words of the player's to bring back, the song's stay
+      for (const own of [undefined, null, "x", { lyrics: 3, lang: "es" }, { lyrics: "a", lang: "toString" }]) {
+        kept.set("chimera-sing", JSON.stringify({ lyrics: daisy.lyrics, lang: "en", tune: daisy.id, own }));
+        const odd = await load();
+        odd().setTune("joyful");
+        expect([odd().lang, odd().lyrics]).toEqual(["en", daisy.lyrics!]);
+      }
+    } finally {
+      if (had) Object.defineProperty(globalThis, "localStorage", had);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+      [planned, rebuilt] = at;
+    }
   });
 
   test("empty lyrics sing the tune on la, highlighting nothing", async () => {
@@ -489,6 +612,79 @@ describe("a main button pressed before the audio is up", () => {
     useStore.setState({ mode: "play" });
   });
 
+  test("Speak says nothing if the tab or the body changed while the audio started or the dictionary loaded (an audio rebuilt meanwhile isn't a stop)", async () => {
+    const useStore = await store();
+    const { g2p, speakText, speakingNow } = await import("../src/ui/speech.ts");
+    const st = useStore.getState;
+    voice = new WasmVoice(FS);
+    let scheduled = 0;
+    const schedule = engineStub.schedule as typeof fakeEngine.schedule;
+    // each plan its own id, as the engine gives them
+    engineStub.schedule = (plan: { gestures: Gesture[] }) => (schedule(plan), ++scheduled);
+    const load = g2p.load;
+    const source = st().source;
+    let loaded!: () => void;
+    /** requests waiting for the dictionary now */
+    let asked = 0;
+    const loading = () => {
+      const dictionary = new Promise<void>((r) => (loaded = r));
+      g2p.load = () => (asked++, dictionary.then(() => void asked--));
+    };
+    const say = (ready?: () => Promise<void>, ipa = false) => speakText(ipa ? "həˈloʊ" : "Hello there.", { ipa, lang: "en", body: MALE, rate: 1, f0: 110 }, ready);
+
+    // the dictionary still loading when the player leaves Speak, or picks another body in it
+    for (const away of [() => st().setMode("sing"), () => st().setBody({ female: 1, child: 0 })]) {
+      useStore.setState({ started: true, mode: "speak", body: MALE });
+      loading();
+      const waiting = say();
+      await null; // past the audio (already up) and into the dictionary
+      expect(asked).toBe(1);
+      away();
+      loaded();
+      expect(await waiting).toBeNull();
+    }
+    // the audio still starting when the player leaves Speak (IPA: no dictionary to wait for after it)
+    useStore.setState({ started: false, mode: "speak", body: MALE });
+    let go!: () => void;
+    const starting = say(() => new Promise<void>((r) => (go = r)), true);
+    st().setMode("sing");
+    go();
+    expect(await starting).toBeNull();
+    expect(scheduled).toBe(0);
+
+    // left alone it speaks, once; a second press while the first waits is the one that speaks
+    useStore.setState({ started: true, mode: "speak" });
+    loading();
+    const first = say();
+    await null;
+    expect(asked).toBe(1);
+    const second = say();
+    loaded();
+    expect(await first).toBeNull();
+    expect(await second).not.toBeNull();
+    expect(scheduled).toBe(1);
+
+    // the audio rebuilt lighter while the dictionary loads (a slow device does both): the player
+    // stopped nothing, so it's said, on the new engine
+    loading();
+    const meanwhile = say();
+    await null;
+    expect(asked).toBe(1);
+    rebuilt();
+    loaded();
+    expect(await meanwhile).not.toBeNull();
+    expect(scheduled).toBe(2);
+    expect(speakingNow()).toBe(true);
+    // and a rebuild while it's said ends it, as before: the old engine's score is gone
+    rebuilt();
+    expect(speakingNow()).toBe(false);
+
+    st().setMode("play");
+    useStore.setState({ source });
+    g2p.load = load;
+    engineStub.schedule = schedule;
+  });
+
   test("a failed start leaves Breathe off and the beat stopped, so the buttons offer a retry", async () => {
     const useStore = await store();
     const start = engineStub.start;
@@ -503,5 +699,218 @@ describe("a main button pressed before the audio is up", () => {
     expect(useStore.getState().beat.playing).toBe(false);
     engineStub.start = start;
     useStore.setState({ startError: null });
+  });
+});
+
+describe("voice presets (#184)", () => {
+  test("a preset sets its body, tone and vibrato; Default voice puts the tone back and keeps the body; a hand edit is Custom", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { chooseVoice, voiceChoiceOf, VOICE_PRESETS, DEFAULT_TONE } = await import("../src/ui/voices.ts");
+    const { DEFAULT_VIBRATO } = await import("../src/ui/singing.ts");
+    const st = () => useStore.getState();
+    const now = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
+    st().setBody(MALE);
+    chooseVoice("default");
+    expect(now()).toBe("default");
+
+    const child = VOICE_PRESETS.find((p) => p.id === "child1")!;
+    chooseVoice("child1");
+    expect(st().body).toEqual(child.body);
+    for (const [k, v] of Object.entries(child.tone)) expect(st().source[k as keyof typeof child.tone]).toBe(v);
+    expect(useSing.getState().vibrato).toBe(child.vibrato);
+    expect(now()).toBe("child1");
+    // pitch and breath pressure are not the preset's: they stay as the body set them
+    expect(st().source.pressure).toBeGreaterThan(0);
+
+    // edited by hand, it is no preset any more
+    st().setSource({ breathiness: 0.5 });
+    expect(now()).toBeNull();
+
+    // Default voice: the app's tone and vibrato, on the body chosen
+    chooseVoice("default");
+    expect(st().body).toEqual(child.body);
+    expect(st().source.breathiness).toBe(DEFAULT_TONE.breathiness);
+    expect(useSing.getState().vibrato).toBe(DEFAULT_VIBRATO);
+    expect(now()).toBe("default");
+
+    st().setBody(MALE);
+  });
+
+  test("Female 1 shortens the tract; Male 1 sings a female body in the male register; the chips and Default voice drop both", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { chooseVoice, voiceChoiceOf, VOICE_PRESETS } = await import("../src/ui/voices.ts");
+    const { defaultF0, PRESETS } = await import("../src/ui/body.ts");
+    const st = () => useStore.getState();
+    const now = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
+    const preset = (id: string) => VOICE_PRESETS.find((p) => p.id === id)!;
+    const bodies: unknown[] = [];
+    engineStub.setBody = (b: unknown) => void bodies.push(b);
+
+    chooseVoice("female1");
+    expect(st().body).toEqual({ female: 1, child: 0, length: 0.877 });
+    expect(bodies.at(-1)).toEqual(st().body); // the engine gets the length
+    expect(st().register).toBeNull();
+    expect(now()).toBe("female1");
+
+    // Male 1: the plain female body, but the male register and pitch
+    chooseVoice("male1");
+    expect(st().body).toEqual(PRESETS.female);
+    expect(st().register).toBe("male");
+    expect(st().source.f0).toBe(defaultF0(PRESETS.male));
+    expect(now()).toBe("male1");
+    // the same body in its own register is not Male 1
+    useStore.setState({ register: null });
+    expect(now()).toBeNull();
+    chooseVoice("male1");
+
+    // a chip sets the body alone: own register and tract, and the tone left as it was → Custom
+    st().setBody(PRESETS.female);
+    expect(st().register).toBeNull();
+    expect(now()).toBeNull();
+    chooseVoice("female2");
+    expect(st().body.length).toBe(preset("female2").body.length);
+    st().setBody(PRESETS.female);
+    expect(st().body.length).toBeUndefined();
+
+    // Default voice from a shortened tract: the body's own length again
+    chooseVoice("female2");
+    chooseVoice("default");
+    expect(st().body).toEqual(PRESETS.female);
+    expect(now()).toBe("default");
+
+    delete engineStub.setBody;
+    st().setBody(MALE);
+  });
+
+  test("Male 1 lights Male; a chip leaves a preset for its body's default voice", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { chooseBody, chooseVoice, voiceChoiceOf, voiceGroupOf } = await import("../src/ui/voices.ts");
+    const { PRESETS } = await import("../src/ui/body.ts");
+    const st = () => useStore.getState();
+    const now = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
+
+    chooseBody("male");
+    chooseVoice("default");
+    chooseVoice("male1");
+    expect(voiceGroupOf(st().body, now(), st().register)).toBe("male"); // on a female body
+    // a knob turned on Male 1 keeps the Male chip lit
+    st().setSource({ breathiness: 0.3 });
+    expect(now()).toBeNull();
+    expect(voiceGroupOf(st().body, now(), st().register)).toBe("male");
+    // and the Male chip's Default voice is the male body, not Male 1's female one (review on #185)
+    chooseVoice("default");
+    expect(st().body).toEqual(PRESETS.male);
+    expect(st().register).toBeNull();
+    expect(now()).toBe("default");
+    expect(voiceGroupOf(st().body, now(), st().register)).toBe("male");
+    chooseVoice("male1");
+
+    // to Female: her default voice
+    chooseBody("female");
+    expect(now()).toBe("default");
+    expect(st().register).toBeNull();
+    expect(voiceGroupOf(st().body, now())).toBe("female");
+    chooseBody("child");
+
+    // a tone of your own stays across a chip
+    st().setSource({ breathiness: 0.55 });
+    chooseBody("male");
+    expect(st().source.breathiness).toBe(0.55);
+    expect(now()).toBeNull();
+    // a blend from the triangle lights no chip
+    st().setBody({ female: 0.8, child: 0.1 });
+    expect(voiceGroupOf(st().body, now())).toBeNull();
+
+    st().setBody(PRESETS.male);
+    chooseVoice("default");
+  });
+
+  test("the Voice menu: California is an accent on the voice chosen, and changes nothing else", async () => {
+    const { useStore } = await import("../src/ui/store.ts");
+    const { readAsEnglish, useSpeech } = await import("../src/ui/speech.ts");
+    const { chooseBody, chooseVoice, pickVoice, voiceChoiceOf, voiceMenu } = await import("../src/ui/voices.ts");
+    const { PRESETS } = await import("../src/ui/body.ts");
+    const st = () => useStore.getState();
+    const voice = () => ({ body: st().body, register: st().register, source: st().source, vibrato: useSing.getState().vibrato });
+    const choice = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
+    const menu = (offered = true, speak = true) => voiceMenu({ choice: choice(), california: useSpeech.getState().california, offered, speak });
+    const shown = (offered = true, speak = true) => {
+      const m = menu(offered, speak);
+      return m.options.find((o) => o.value === m.value)!.label;
+    };
+    const voices = ["default", "male1", "female1", "female2", "child1", "california"];
+
+    // every voice is listed whichever body is chosen, a blend and a changed tone included
+    for (const body of ["male", "female", "child"] as const) {
+      chooseBody(body);
+      expect(menu().options.map((o) => o.value)).toEqual(voices);
+    }
+    st().setBody({ female: 0.8, child: 0.1 });
+    st().setSource({ breathiness: 0.55 });
+    expect(menu().options.map((o) => o.value)).toEqual([...voices, "custom"]);
+    chooseVoice("default");
+
+    // on every voice: the accent goes on and off without touching it, and the menu names both
+    for (const [id, label] of [["male1", "California · Male 1"], ["female1", "California · Female 1"], ["child1", "California · Child 1"], ["default", "California"]] as const) {
+      pickVoice(id, true);
+      const before = voice();
+      pickVoice("california", true);
+      expect(voice()).toEqual(before);
+      expect(shown()).toBe(label);
+      pickVoice(id, true);
+      expect(useSpeech.getState().california).toBe(false);
+      expect(voice()).toEqual(before);
+      // Sing and Play show, and change, the voice alone
+      pickVoice("california", true);
+      expect(menu(false, false).value).toBe(id);
+      pickVoice("female2", false);
+      expect(shown()).toBe("California · Female 2");
+    }
+
+    // a tone of your own isn't hidden, and Custom takes the accent off it
+    pickVoice("california", true);
+    st().setSource({ breathiness: 0.55 });
+    expect(shown()).toBe("California · Custom");
+    expect(menu().options.at(-1)).toEqual({ value: "custom", label: "Custom", disabled: false });
+    pickVoice("custom", true);
+    expect(shown()).toBe("Custom");
+    expect(st().source.breathiness).toBe(0.55);
+    // and a body chip leaves a preset without leaving the accent
+    pickVoice("female1", true);
+    pickVoice("california", true);
+    chooseBody("male");
+    expect(st().body).toEqual(PRESETS.male);
+    expect(shown()).toBe("California");
+
+    // it is offered only for what it reads
+    expect(menu(false).options.find((o) => o.value === "california")).toEqual({ value: "california", label: "California (English only)", disabled: true });
+    expect(menu(false).value).toBe("default");
+    expect(readAsEnglish("The blue bag.", "en", false)).toBe(true);
+    expect(readAsEnglish("", "en", false)).toBe(true);
+    expect(readAsEnglish("The blue bag.", "tr", false)).toBe(false);
+    expect(readAsEnglish("ðə bˈlu bˈæɡ", "en", true)).toBe(false);
+    expect(readAsEnglish("Say 你好 to them.", "en", false)).toBe(false);
+    expect(readAsEnglish("nǐ hǎo", "en", false)).toBe(false);
+
+    pickVoice("default", true);
+  });
+
+  test("a demo song follows the register, not the body", async () => {
+    const { TUNES } = await import("../src/song/tunes.ts");
+    const FEMALE = { female: 1, child: 0 };
+    voice = new WasmVoice(FS);
+    let sent: { gestures: Gesture[] } | null = null;
+    const schedule = engineStub.schedule as typeof fakeEngine.schedule;
+    engineStub.schedule = (plan: { gestures: Gesture[] }) => ((sent = plan), schedule(plan));
+    const top = async (register?: "male") => {
+      expect(await playTune("joyful", FEMALE, () => Promise.resolve(), {}, register)).toBe(true);
+      stopSinging();
+      return Math.max(...sent!.gestures.map((g) => g.targets.f0 ?? 0));
+    };
+    const tune = TUNES.find((t) => t.id === "joyful")!;
+    const octaves = tune.octave.female - tune.octave.male;
+    expect(octaves).toBeGreaterThan(0);
+    expect((await top()) / (await top("male"))).toBeCloseTo(2 ** octaves, 2);
+    engineStub.schedule = schedule;
   });
 });

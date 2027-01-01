@@ -8,6 +8,7 @@
 //!   each sub-block boundary, so the output does not depend on the host's block size.
 //! - Rendering, gestures, releases, artic/source/gate changes and beat edits allocate nothing once
 //!   warm. A body or creature switch builds a new airway network (it allocates).
+//! - An engine may sleep when idle (`set_sleep`, off by default): see there.
 
 use crate::anatomy::human::{ArticPatch, BodyMix, BodyName};
 use crate::control::beat_player::BeatPlayer;
@@ -19,7 +20,8 @@ use crate::voice::human_voice::{HumanVoice, SourcePatch, VoiceTelemetry, oversam
 
 /// Samples per sub-block: the browser's render quantum, kept for every host.
 pub const SUB_BLOCK: usize = 128;
-/// Gestures taken from one schedule command (as the TypeScript worklet did).
+/// Gestures taken from one schedule command (as the TypeScript worklet did), the scratch's size.
+/// Also the wasm record area's size: the worklet sends a longer plan in pieces of this many.
 pub const MAX_SCHEDULE: usize = 4000;
 
 /// Default pitch per body (Hz): the presets', blended geometrically in between.
@@ -56,13 +58,31 @@ pub struct Engine {
     beat: BeatPlayer,
     /// a creature playing instead of the human voice (whose clock then stands still)
     creature: Option<CreatureVoice>,
+    /// sleep when idle: see [`Engine::set_sleep`]
+    sleep_enabled: bool,
+    asleep: bool,
+    /// this sub-block is silent: the engine was asleep and idle at its start
+    sub_asleep: bool,
+    /// samples of quiet, idle output in a row, and this sub-block's peak so far
+    quiet: usize,
+    sub_peak: f32,
+    /// samples left of a glide to a changed target, during which the engine stays awake
+    settle: usize,
 }
+
+/// How long a changed target keeps the engine awake (s): longer than the plugin's slowest glide
+/// (600 ms).
+const SLEEP_SETTLE: f64 = 0.8;
+/// Output under this (about −100 dBFS) counts as quiet for sleeping.
+const SLEEP_QUIET: f32 = 1e-5;
+/// Quiet and idle this long (s) before the engine sleeps.
+const SLEEP_AFTER: f64 = 0.5;
 
 impl Engine {
     pub fn new(sample_rate: f64) -> Engine {
         crate::init();
         let body = BodyMix::MALE;
-        Engine { sample_rate, body, voice: Self::make_voice(sample_rate, body), gate_level: 0.0, pos: 0, scratch: Vec::with_capacity(MAX_SCHEDULE), beat: BeatPlayer::new(), creature: None }
+        Engine { sample_rate, body, voice: Self::make_voice(sample_rate, body), gate_level: 0.0, pos: 0, scratch: Vec::with_capacity(MAX_SCHEDULE), beat: BeatPlayer::new(), creature: None, sleep_enabled: false, asleep: false, sub_asleep: false, quiet: 0, sub_peak: 0.0, settle: 0 }
     }
 
     fn make_voice(fs: f64, body: BodyMix) -> HumanVoice {
@@ -79,6 +99,9 @@ impl Engine {
         &self.voice
     }
 
+    /// The voice itself. Breath or gestures set through it wake a sleeping engine as the engine's
+    /// own setters do, but a changed target (posture, pitch, bend) doesn't keep it awake while the
+    /// voice glides there (see [`Engine::set_sleep`]): set targets through the engine's setters.
     pub fn voice_mut(&mut self) -> &mut HumanVoice {
         &mut self.voice
     }
@@ -87,7 +110,7 @@ impl Engine {
     /// new body's default), posture, breath. Allocates (a new airway network).
     pub fn set_body(&mut self, body: impl Into<BodyMix>) -> VoiceInfo {
         let body: BodyMix = body.into();
-        let mut next = Self::make_voice(self.sample_rate, BodyMix::new(body.female, body.child));
+        let mut next = Self::make_voice(self.sample_rate, body.clamped());
         self.install_voice(&mut next, body)
     }
 
@@ -96,7 +119,7 @@ impl Engine {
     /// some of its buffers.
     pub fn prepare_voice(sample_rate: f64, body: impl Into<BodyMix>) -> Box<HumanVoice> {
         let body: BodyMix = body.into();
-        let mut voice = Box::new(Self::make_voice(sample_rate, BodyMix::new(body.female, body.child)));
+        let mut voice = Box::new(Self::make_voice(sample_rate, body.clamped()));
         voice.render(&mut [0.0; SUB_BLOCK]);
         voice
     }
@@ -105,8 +128,7 @@ impl Engine {
     /// Allocates and frees nothing: `voice` holds the old voice afterwards, for the caller to free
     /// where it may.
     pub fn install_voice(&mut self, voice: &mut HumanVoice, body: impl Into<BodyMix>) -> VoiceInfo {
-        let body: BodyMix = body.into();
-        let body = BodyMix::new(body.female, body.child);
+        let body = Into::<BodyMix>::into(body).clamped();
         core::mem::swap(&mut self.voice, voice);
         let prev = voice;
         self.body = body;
@@ -121,28 +143,67 @@ impl Engine {
         // the performer's breath, not the voice's (which includes breath from the score)
         self.voice.set_gate(self.gate_level);
         self.voice.bend = prev.bend;
+        self.voice.bend_sm = prev.bend_sm;
+        self.voice.score_glide = prev.score_glide;
+        self.voice.bend_glide = prev.bend_glide;
         // the new voice's clock starts at zero: keep the beat's phase across the switch, and
         // queue again the hits the old voice's score was holding (built for the new body)
         self.beat.body = body;
         self.beat.rebase(self.voice.clock - prev.clock);
         self.beat.rewind(self.voice.clock);
+        // the new voice glides to what the old one was set to: awake until it's there
+        self.stir();
         self.info()
     }
 
     pub fn set_artic(&mut self, values: &ArticPatch, tip_free: Option<bool>) {
+        let before = (self.voice.artic.target, self.voice.artic.tip_free);
         self.voice.set_articulation(values, tip_free);
+        if (self.voice.artic.target, self.voice.artic.tip_free) != before {
+            self.stir();
+        }
     }
 
     pub fn set_source(&mut self, values: &SourcePatch) {
+        let before = self.voice.source;
         self.voice.set_source(values);
+        if self.voice.source != before {
+            self.stir();
+        }
     }
 
     /// Bend the voice's pitch by this ratio (1: none), on top of whatever it is singing.
     pub fn set_bend(&mut self, ratio: f64) {
+        if ratio != self.voice.bend {
+            self.stir();
+        }
         self.voice.bend = ratio;
     }
 
+    /// A target moved: stay awake while the voice glides to it, so a posture or a pitch set in a
+    /// pause is reached by the next note, as it is when the engine runs on.
+    fn stir(&mut self) {
+        if self.sleep_enabled {
+            self.settle = (SLEEP_SETTLE * self.sample_rate) as usize;
+            self.quiet = 0;
+        }
+    }
+
+    /// Pitch glide time constant while a score controls pitch (s), floored at 30 ms.
+    pub fn set_score_glide(&mut self, seconds: f64) {
+        self.voice.score_glide = seconds;
+    }
+
+    /// Optional pitch-bend glide time constant override (s); `None` uses 30 ms while scored and
+    /// `source.glide` otherwise.
+    pub fn set_bend_glide(&mut self, seconds: Option<f64>) {
+        self.voice.bend_glide = seconds;
+    }
+
     pub fn set_gate(&mut self, level: f64) {
+        if level != self.gate_level {
+            self.stir();
+        }
         self.gate_level = level;
         self.voice.set_gate(level);
         if let Some(c) = self.creature.as_mut() {
@@ -199,21 +260,39 @@ impl Engine {
     }
 
     /// Schedule gestures planned with times relative to "now": they are shifted onto the voice
-    /// clock by `clock + lead`. Returns that offset (the plan's time 0 on the voice clock).
+    /// clock by `clock + lead`. Returns that offset (the plan's time 0 on the voice clock). One
+    /// call takes `MAX_SCHEDULE` gestures at most, and no more than the score has room for; the
+    /// rest is counted as dropped.
     pub fn schedule(&mut self, gestures: &[Gesture], lead: f64, replace: bool) -> f64 {
         let off = self.voice.clock + lead;
+        if replace {
+            self.voice.cancel_score();
+        }
+        // the plugin calls this from its audio callback, for a note's Speak line and for a pad, so
+        // one call stays a schedule's worth (a score's worth a call, four notes on one sample, took
+        // it past a 32-sample buffer). The rest is counted at once, unshifted
+        let n = gestures.len().min(MAX_SCHEDULE).min(self.voice.score.room());
         self.scratch.clear();
-        for g in gestures.iter().take(MAX_SCHEDULE) {
+        for g in &gestures[..n] {
             let mut g = *g;
             g.t0 += off;
             g.t1 += off;
             self.scratch.push(g);
         }
-        if replace {
-            self.voice.cancel_score();
-        }
         self.voice.schedule(&self.scratch);
+        self.voice.score.refuse(gestures.len() - n);
         off
+    }
+
+    /// Count `n` gestures of a plan as dropped, unseen: the rest of one sent in pieces (through
+    /// the wasm record area) once the score had no room.
+    pub fn refuse(&mut self, n: usize) {
+        self.voice.score.refuse(n);
+    }
+
+    /// The vibrato depth (cents) of sung notes already scheduled, the sounding one included.
+    pub fn set_sung_vibrato(&mut self, cents: f64) {
+        self.voice.score.set_vibrato(cents);
     }
 
     pub fn stop_speech(&mut self) {
@@ -240,21 +319,91 @@ impl Engine {
         self.voice.clock
     }
 
-    /// Render `out.len()` samples.
+    /// Sleep when idle (a plugin's choice; off by default, so offline renders and tests run every
+    /// sample). Nothing scheduled or still to sound, no breath held, no beat, no creature, and the
+    /// output quiet for [`SLEEP_AFTER`]: the airway stops (its clock runs on) and the output is
+    /// silence. The first gesture scheduled, breath set, beat started or target changed wakes it on
+    /// the sample of the next `render` (a host splits its blocks at events), from the state it fell
+    /// asleep in (silent and at rest, so it continues as if it had run on); a changed target keeps
+    /// it awake for [`SLEEP_SETTLE`], while the voice glides there. Idle instances then cost next to
+    /// nothing, where each cost as much as a singing one.
+    pub fn set_sleep(&mut self, on: bool) {
+        self.sleep_enabled = on;
+        if !on {
+            self.asleep = false;
+            self.sub_asleep = false;
+            self.quiet = 0;
+            self.sub_peak = 0.0;
+            self.settle = 0;
+        }
+    }
+
+    /// Whether the engine is asleep (see [`Engine::set_sleep`]).
+    pub fn asleep(&self) -> bool {
+        self.asleep
+    }
+
+    /// Nothing will sound unless something new arrives.
+    fn idle(&self) -> bool {
+        self.settle == 0 && self.voice.pitch_settled() && self.creature.is_none() && self.voice.gate_target() <= 0.0 && !self.beat.playing && !self.beat.following() && self.voice.score.end <= self.voice.clock
+    }
+
+    /// Render `out.len()` samples. Sleeping is decided at sub-block boundaries on the engine's own
+    /// sample count, so the output doesn't depend on how a host cuts its blocks.
     pub fn render(&mut self, out: &mut [f32]) {
+        // no time passes, so nothing wakes: a beat started and stopped on one sample, with an empty
+        // block between, would otherwise wake it for nothing and change what follows
+        if out.is_empty() {
+            return;
+        }
+        // something arrived (a host splits its block at each event): wake on this very sample, not
+        // at the next sub-block. The sequencer still ticks only on the sub-block grid
+        if self.sub_asleep && !self.idle() {
+            self.sub_asleep = false;
+            self.asleep = false;
+            self.quiet = 0;
+        }
         let mut i = 0;
         while i < out.len() {
             let phase = (self.pos % SUB_BLOCK as u64) as usize;
             if phase == 0 {
-                self.sub_block_start();
+                self.sub_asleep = self.asleep && self.idle();
+                if self.asleep && !self.sub_asleep {
+                    self.asleep = false;
+                    self.quiet = 0;
+                }
+                if !self.sub_asleep {
+                    self.sub_block_start();
+                }
             }
             let n = (SUB_BLOCK - phase).min(out.len() - i);
-            match self.creature.as_mut() {
-                Some(c) => c.render(&mut out[i..i + n]),
-                None => self.voice.render(&mut out[i..i + n]),
+            let part = &mut out[i..i + n];
+            if self.sub_asleep {
+                part.fill(0.0);
+                self.voice.skip(n);
+            } else {
+                match self.creature.as_mut() {
+                    Some(c) => c.render(part),
+                    None => self.voice.render(part),
+                }
+                if self.sleep_enabled {
+                    self.sub_peak = part.iter().fold(self.sub_peak, |m, x| m.max(x.abs()));
+                    self.settle = self.settle.saturating_sub(n);
+                }
             }
             i += n;
             self.pos += n as u64;
+            if self.sleep_enabled && !self.sub_asleep && self.pos % SUB_BLOCK as u64 == 0 {
+                if self.sub_peak < SLEEP_QUIET && self.idle() {
+                    self.quiet += SUB_BLOCK;
+                    if self.quiet as f64 >= SLEEP_AFTER * self.sample_rate {
+                        self.asleep = true;
+                    }
+                } else {
+                    self.quiet = 0;
+                }
+                self.sub_peak = 0.0;
+            }
         }
     }
 
@@ -352,5 +501,33 @@ impl Engine {
 
     pub fn telemetry(&mut self, out: &mut VoiceTelemetry) {
         self.voice.telemetry(out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::score::{ControlKey, Targets};
+
+    /// Review of #239: one call shifts `MAX_SCHEDULE` gestures at most, the plugin's work a note
+    /// on its audio thread. (What lands in the score can't show it all: `GestureScore::add` drops
+    /// and counts past its room one by one, the same result for more work.)
+    #[test]
+    fn one_call_shifts_at_most_max_schedule() {
+        let mut breath = Targets::default();
+        breath.set(ControlKey::BREATH, 0.5);
+        let plan: Vec<Gesture> = (0..3 * GestureScore::CAPACITY).map(|i| Gesture::new(1.0 + i as f64 * 1e-3, 1.5 + i as f64 * 1e-3, 0.04, 0.05, 1.0, breath)).collect();
+        let mut e = Engine::new(48000.0);
+        let off = e.schedule(&plan, 0.03, true);
+        // a schedule's worth, ending where it should (a whole score's would end later)
+        assert_eq!(e.scratch.len(), MAX_SCHEDULE);
+        assert_eq!(e.scratch.last().map(|g| g.t0), Some(plan[MAX_SCHEDULE - 1].t0 + off));
+        // and no more than the score has room for
+        while e.score().room() > 100 {
+            let n = MAX_SCHEDULE.min(e.score().room() - 100);
+            e.schedule(&plan[..n], 0.03, false);
+        }
+        e.schedule(&plan, 0.03, false);
+        assert_eq!(e.scratch.len(), 100);
     }
 }

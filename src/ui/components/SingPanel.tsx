@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { inPlugin } from "../../audio/pluginBridge.ts";
 import { useStore } from "../store.ts";
-import { useSing, playTune, stopSinging, soundingSyllable, sungNow, TUNES, ensureDictionary } from "../singing.ts";
+import { useSing, playTune, stopSinging, soundingSyllable, sungNow, ensureDictionary } from "../singing.ts";
+import { TUNE_MENU } from "../../song/tunes.ts";
 import { engine } from "../../audio/AudioEngine.ts";
 import { canRecord, Clip } from "../../song/record.ts";
 import { mouthWords } from "../mouthWords.ts";
@@ -13,6 +14,7 @@ import { PianoRoll } from "./PianoRoll.tsx";
 import { SpectrumView } from "./SpectrumView.tsx";
 import { Chip, Screen } from "./Screen.tsx";
 import { LangPick } from "./LangPick.tsx";
+import { WordsField } from "./WordsField.tsx";
 import { EncoderPages } from "./Encoder.tsx";
 import { noteName } from "./VoiceControls.tsx";
 import type { InfoFn } from "./AnatomyView.tsx";
@@ -40,6 +42,24 @@ export const singInfo: InfoFn = (_m, _f, tele) => {
   return out;
 };
 
+/** The syllables keep two rows, however many there are: the marked one's row goes to the top when it's out of sight, so the next is in view too. */
+function showMarked(list: HTMLElement) {
+  const box = list.getBoundingClientRect();
+  const mark = list.querySelector(".syl.now, .syl.next")?.getBoundingClientRect();
+  if (mark && (mark.top < box.top || mark.bottom > box.bottom)) list.scrollTop += mark.top - box.top;
+}
+
+/** The arrow keys, Home and End move the focus along the syllables. */
+function moveAlong(e: KeyboardEvent<HTMLElement>) {
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>(".syl")];
+  const i = all.indexOf(e.target as HTMLElement);
+  const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: all.length - 1 }[e.key];
+  if (i < 0 || to === undefined) return;
+  e.preventDefault();
+  all[to]?.focus();
+}
+
+/** The words to sing, and the syllables they become. */
 function Lyrics() {
   const lyrics = useSing((s) => s.lyrics);
   const lang = useSing((s) => s.lang);
@@ -51,39 +71,55 @@ function Lyrics() {
   const setCursor = useSing((s) => s.setCursor);
   const at = demo ? sungAt : -1;
   const done = demo ? sungAt : cursor;
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => showMarked(list.current!), [demo, done, syllables]);
+  useEffect(() => {
+    // another width breaks the rows elsewhere (a phone turned on its side)
+    const ro = new ResizeObserver(() => showMarked(list.current!));
+    ro.observe(list.current!);
+    return () => ro.disconnect();
+  }, []);
+  // one stop for Tab, so Sing is one press past the syllables however many there are: the marked
+  // one, or the one with the focus while there is one
+  const [focused, setFocused] = useState<number | null>(null);
+  const stop = focused ?? Math.min(Math.max(done, 0), syllables.length - 1);
   return (
     <div className="lyrics">
-      <textarea
+      <WordsField
         value={lyrics}
-        onChange={(e) => setLyrics(e.target.value)}
-        onKeyDown={(e) => e.stopPropagation()}
-        rows={Math.min(4, lyrics.split("\n").length)}
+        onChange={setLyrics}
         lang={lang}
-        aria-label="Lyrics to sing"
+        label="Lyrics to sing"
         placeholder="Type the words to sing"
         title="Sing sings these words to the tune, a line to each of its phrases. Each key sings the next syllable; hold a key while you press the next one to sing legato. A lone “-” between words holds a vowel over several notes; hyphens split a word your way (“ti-ger”)."
       />
-      <div className="syllables" role="group" aria-label="Syllables. Each note sings the marked one; choose another to start there.">
-        {syllables.map((s, i) => (
-          <span key={i} className={`syl-wrap${s.wordEnd ? " word-end" : ""}`}>
-            <button
-              className={`syl${!demo && i === cursor ? " next" : ""}${i === at ? " now" : ""}${i < done ? " sung" : ""}${s.melisma ? " held" : ""}`}
-              onClick={() => setCursor(i)}
-              aria-current={!demo && i === cursor ? "step" : undefined}
-              title={s.melisma ? "Held vowel: carries the previous syllable onto this note" : `Sing from “${s.text}”`}
-            >
-              {s.text}
-            </button>
-            {s.phraseEnd && (
-              <span className="breath-mark" aria-label="breath">
-                ’
-              </span>
-            )}
-          </span>
-        ))}
-        {!syllables.length && <span className="dim">No words: the keys sing “ah”.</span>}
-        <Chip toggle={false} className="from-start" onClick={() => setCursor(0)} disabled={cursor === 0 && !demo}>
-          From the start
+      <div className="syl-rows">
+        <div ref={list} className="syllables" role="toolbar" onKeyDown={moveAlong} aria-label="Syllables. Each note sings the marked one; choose another to start there.">
+          {syllables.map((s, i) => (
+            <span key={i} className={`syl-wrap${s.wordEnd ? " word-end" : ""}`}>
+              <button
+                className={`syl${!demo && i === cursor ? " next" : ""}${i === at ? " now" : ""}${i < done ? " sung" : ""}${s.melisma ? " held" : ""}`}
+                tabIndex={i === stop ? 0 : -1}
+                onFocus={() => setFocused(i)}
+                onBlur={() => setFocused(null)}
+                onClick={() => setCursor(i)}
+                aria-current={!demo && i === cursor ? "step" : undefined}
+                title={s.melisma ? "Held vowel: carries the previous syllable onto this note" : `Sing from “${s.text}”`}
+              >
+                {s.text}
+              </button>
+              {s.phraseEnd && (
+                <span className="breath-mark" aria-label="breath">
+                  ’
+                </span>
+              )}
+            </span>
+          ))}
+          {!syllables.length && <span className="dim">No words: the keys sing “ah”.</span>}
+        </div>
+        {/* beside the rows, not at their end: that scrolls out of reach in a long song */}
+        <Chip toggle={false} className="to-start" onClick={() => setCursor(0)} disabled={cursor === 0 && !demo} aria-label="From the start" title="From the start">
+          <span className="start-icon" aria-hidden="true" />
         </Chip>
       </div>
     </div>
@@ -94,7 +130,9 @@ function Lyrics() {
 function LyricsLang() {
   const lang = useSing((s) => s.lang);
   const setLang = useSing((s) => s.setLang);
-  return <LangPick value={lang} onChange={setLang} />;
+  const dialect = useSing((s) => s.dialect);
+  const setDialect = useSing((s) => s.setDialect);
+  return <LangPick value={lang} onChange={setLang} dialect={dialect} onDialectChange={setDialect} />;
 }
 
 function SongControls() {
@@ -115,7 +153,7 @@ function SongControls() {
         {
           name: "Song",
           encoders: [
-            { label: "Vibrato", value: vibrato, min: 0, max: 80, onChange: (v) => setVibrato(Math.round(v)), format: (v) => ({ value: String(Math.round(v)), unit: "cents" }) },
+            { label: "Vibrato", value: vibrato, min: 0, max: 80, step: 1, onChange: (v) => setVibrato(Math.round(v)), format: (v) => ({ value: String(Math.round(v)), unit: "cents" }) },
             { label: "Rate", value: source.vibratoRate, min: 3.5, max: 7.5, onChange: (v) => setSource({ vibratoRate: v }), format: (v) => ({ value: v.toFixed(1), unit: "Hz" }) },
             { label: "Breathy", value: source.breathiness, min: 0, max: 1, onChange: (v) => setSource({ breathiness: v }), format: (v) => ({ value: String(Math.round(v * 100)), unit: "%" }) },
             // the singer's ring narrows the tube just above the folds, adding the bright band near 3 kHz
@@ -129,8 +167,8 @@ function SongControls() {
               {
                 name: "Tune",
                 encoders: [
-                  { label: "Tempo", value: tempo, min: 0.5, max: 1.5, onChange: (v: number) => setTempo(Math.round(v * 20) / 20), format: (v: number) => ({ value: String(Math.round(v * 100)), unit: "%" }) },
-                  { label: "Key", value: key, min: -12, max: 12, onChange: (v: number) => setKey(Math.round(v)), format: (v: number) => ({ value: (v > 0.5 ? "+" : "") + String(Math.round(v)), unit: "semitones" }) },
+                  { label: "Tempo", value: tempo, min: 0.5, max: 1.5, step: 0.05, onChange: (v: number) => setTempo(Math.round(v * 20) / 20), format: (v: number) => ({ value: String(Math.round(v * 100)), unit: "%" }) },
+                  { label: "Key", value: key, min: -12, max: 12, step: 1, onChange: (v: number) => setKey(Math.round(v)), format: (v: number) => ({ value: (v > 0.5 ? "+" : "") + String(Math.round(v)), unit: "semitones" }) },
                 ],
               },
             ]),
@@ -206,7 +244,7 @@ function SingActions() {
         };
     // a clip waits for the last sound (the song this one replaces) to die away, or it opens on its tail
     const go = record ? async () => (await ready(), await engine.quiet()) : ready;
-    playTune(id, useStore.getState().body, go, hooks)
+    playTune(id, useStore.getState().body, go, hooks, useStore.getState().register)
       .catch(() => {})
       .finally(() => request.current === n && setPending(false));
   };
@@ -230,13 +268,13 @@ function SingActions() {
   const press = () => (playing || pending ? stop() : sing(tune));
   const share = clip && typeof navigator.canShare === "function" && navigator.canShare({ files: [clip.file] });
   return (
-    <ActionBar label="Song" onSpace={press}>
+    <ActionBar label="Song" onSpace={press} above={<Lyrics />}>
       <PrimaryButton label="Sing" playing={(!!playing || pending) && !recording} busy={recording ? "Recording…" : null} onClick={press} />
       <Menu
         label="Tune"
         icon="note"
         value={tune}
-        options={TUNES.map((t) => ({ value: t.id, label: t.name }))}
+        options={TUNE_MENU.map(({ tune: t, group }) => ({ value: t.id, label: t.name, group }))}
         onChange={(id) => {
           setTune(id);
           if ((playing || pending) && !recording) sing(id);
@@ -257,11 +295,12 @@ function SingActions() {
           Save
         </a>
       )}
+      <LyricsLang />
     </ActionBar>
   );
 }
 
-/** Sing mode's right column: the song button, the pitch roll, the lyrics, the spectrum with the ring, the song voice, the keys. */
+/** Sing mode's right column: the lyrics and the button that sings them, the pitch roll, the spectrum with the ring, the song voice, the keys. */
 export function SingRight() {
   // the pronouncing dictionary for the lyrics: here rather than on the mode switch, since the app
   // opens on Sing without one
@@ -270,15 +309,18 @@ export function SingRight() {
   const next = useSing((s) => (s.playing ? null : (s.syllables[s.cursor]?.text ?? null)));
   return (
     <div className="right right-sing">
-      {/* the plugin sings what the host plays: no tunes to sing or record */}
-      {!inPlugin && <SingActions />}
-      <Screen className="s-roll" title="Pitch">
+      {/* the plugin sings what the host plays: no tunes to sing or record, so the words have a screen */}
+      {inPlugin ? (
+        <Screen className="s-lyrics" title="Lyrics">
+          <Lyrics />
+        </Screen>
+      ) : (
+        <SingActions />
+      )}
+      <Screen watch className="s-roll" title="Pitch">
         <PianoRoll />
       </Screen>
-      <Screen className="s-lyrics" title="Lyrics" tools={inPlugin ? undefined : <LyricsLang />}>
-        <Lyrics />
-      </Screen>
-      <Screen className="s-spec" title="Spectrum" sub={ring ? "Ring on" : ""}>
+      <Screen watch className="s-spec" title="Spectrum" sub={ring ? "Ring on" : ""}>
         <SpectrumView ring={ring} />
       </Screen>
       <Screen className="s-voice" title="Voice">

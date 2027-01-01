@@ -1,11 +1,11 @@
 # Polish
 
-Speak and Sing read Polish once you choose it: **PL**, next to EN and TR. It is one setting for
-both tabs, kept on the device with Sing's words. Polish is written in Latin letters, so the lyrics
+Speak and Sing in the web app read Polish once you choose it: **PL**, among the language chips. It is
+one setting for both tabs, kept on the device with Sing's words. The plugin has no language choice yet. Polish is written in Latin letters, so the lyrics
 router can't tell it from English by script ([language-front-ends.md](language-front-ends.md));
 English stays the default. Hangul, Cyrillic and Han characters in the same lyrics still go to their
-own front ends. Toned pinyin doesn't: ó is both a Polish letter and a pinyin tone mark, and
-pinyin's scan stops at ł or ź, so it took "pó" from "pół" and "późno".
+own front ends, and so does toned pinyin (`ni3hao3`, `nǐhǎo`). ó is both a Polish letter and a pinyin
+tone mark, so a word spelled only with Polish letters (`pó`, `guó`) is read as Polish.
 
 `crates/chimera/src/phonetics/polish.rs` reads the spelling by rule (standard, Warsaw
 pronunciation), with no dictionary, onto the existing inventory (no new sounds).
@@ -24,7 +24,7 @@ pronunciation), with no dictionary, onto the existing inventory (no new sounds).
 
 | | |
 |---|---|
-| Digraphs | one sound each: sz [ʃ], cz [tʃ], rz and ż [ʒ], dż [dʒ], ch and h [x], dz [dz]; rz is r and z in a few words (marznąć). The sz series is the inventory's postalveolars: its retroflexes are weak (ʂ and ʐ hiss 6–8 dB below ʃ and ʒ, and tʂ never quite closes), so they sounded mushy, and Polish sz is flat, not curled |
+| Digraphs | one sound each: sz [ʃ], cz [tʃ], rz and ż [ʒ], dż [dʒ], ch and h [x], dz [dz]; rz is r and z in a few words (marznąć), and dz and dż are two sounds across the prefixes od-, nad-, ponad-, pod- and przed- (odznaka [ɔd.znaka], podżegać [pɔd.ʒɛgatɕ]). The sz series is the inventory's postalveolars: its retroflexes are weak (ʂ and ʐ hiss 6–8 dB below ʃ and ʒ, and tʂ never quite closes), so they sounded mushy, and Polish sz is flat, not curled |
 | i | before a vowel it only softens the consonant: si zi ci dzi ni are [ɕ ʑ tɕ dʑ ɲ] (się [ɕɛ], dzień [dʑɛɲ]); labials, l and ch are palatalized (pies [pʲɛs]); k and g front to [c ɟ] (kiedy [cɛdɨ]); t, d and r take a [j] in loans (radio [radjɔ]). Before a consonant or at the end it is also a vowel (nic [ɲits]) |
 | ę ą | a vowel and a nasal at the next consonant's place before a stop or affricate (ręka [rɛŋka], ząb [zɔmp], pięć [pʲɛɲtɕ]); oral before l, ł and a nasal (wziął [vʑɔw]); nasalized before a fricative and at the end (mąż, są); a final ę is oral (się [ɕɛ]) |
 | Voicing | a word's last obstruent devoices, also before a final sonorant (chleb [xlɛp], bóbr [bupɾ]); an obstruent takes the voicing of the next (wódka [vutka], prośba [prɔʑba]); w and rz devoice after a voiceless one and don't voice it (kwiat [kfʲat], przy [pʃɨ]) |
@@ -58,6 +58,8 @@ Stress exceptions:
   vowelless abbreviation ("PKP") is read as letters joined to the next word. A monosyllabic preposition before a pronoun (DO mnie) isn't stressed.
 - The -yka list matches stems, so "muzyka" is always music, never the genitive of "muzyk"
   (musician: muZYka). ł after a consonant isn't dropped (jabłko is [jabwkɔ], not [japkɔ]).
+- The prefix rule is a rule: before zi it knows the stems ziem-, zim- and zięb- (podziemny), and any
+  other dzi stays one sound (podział).
 - Numbers are not read out; type them as words.
 - The line font has no glyphs for ą ć ę ł ń ó ś ź ż, so the text box draws them in its fallback
   font (as it does Turkish ı ş ğ).

@@ -35,9 +35,9 @@ export function Slider(props: {
   );
 }
 
-export function Toggle(props: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+export function Toggle(props: { label: string; title?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="toggle">
+    <label className="toggle" title={props.title}>
       <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} />
       <span>{props.label}</span>
     </label>
@@ -56,8 +56,22 @@ export function Segmented<T extends string>(props: { value: T | null; options: {
   );
 }
 
-/** A choice of a few named things (a song, a pattern), as a native select in the vector look. */
-export function Menu<T extends string>(props: { label: string; value: T; options: { value: T; label: string; disabled?: boolean }[]; onChange: (v: T) => void; icon?: "note" }) {
+/**
+ * A choice of a few named things (a song, a pattern), as a native select in the vector look.
+ * Options with a `group` are listed under it (consecutive ones share a heading).
+ */
+export function Menu<T extends string>(props: { label: string; title?: string; value: T; options: { value: T; label: string; disabled?: boolean; group?: string }[]; onChange: (v: T) => void; icon?: "note" }) {
+  const runs: { group?: string; options: typeof props.options }[] = [];
+  for (const o of props.options) {
+    const last = runs[runs.length - 1];
+    if (last && last.group === o.group) last.options.push(o);
+    else runs.push({ group: o.group, options: [o] });
+  }
+  const option = (o: (typeof props.options)[number]) => (
+    <option key={o.value} value={o.value} disabled={o.disabled}>
+      {o.label}
+    </option>
+  );
   return (
     <span className={`menu${props.icon ? " with-icon" : ""}`}>
       {props.icon === "note" && (
@@ -66,12 +80,16 @@ export function Menu<T extends string>(props: { label: string; value: T; options
           <path d="M6.6 12.4V1.5l4.4 2.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
         </svg>
       )}
-      <select aria-label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
-        {props.options.map((o) => (
-          <option key={o.value} value={o.value} disabled={o.disabled}>
-            {o.label}
-          </option>
-        ))}
+      <select aria-label={props.label} title={props.title} value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
+        {runs.map((r, i) =>
+          r.group === undefined ? (
+            r.options.map(option)
+          ) : (
+            <optgroup key={i} label={r.group}>
+              {r.options.map(option)}
+            </optgroup>
+          ),
+        )}
       </select>
     </span>
   );

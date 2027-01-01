@@ -6,8 +6,9 @@ use chimera::phonetics::mandarin::MandarinLexicon;
 use chimera::phonetics::planner::{PhraseInput, PlanOptions, is_vowel, plan_phrases};
 use chimera::phonetics::polish::{lyrics_to_syllables, to_phrases, word};
 use chimera::phonetics::sing::{SongOptions, SungNote, plan_song};
+use chimera::phonetics::spanish::SpanishG2P;
 use chimera::phonetics::syllables::{Lang, lyrics_in};
-use chimera::phonetics::{Intonation, Segment, Syllable};
+use chimera::phonetics::{Intonation, Segment, Syllable, speak};
 
 /// Segments as IPA: a stress mark before the stressed vowel, ʲ after a palatalized consonant, a
 /// tilde after a nasalized vowel, ː after a long sound, and a space after each word.
@@ -55,6 +56,41 @@ fn digraphs_are_one_sound() {
     // rz is r and z in a few words, and only in the listed stem: prze- keeps its [ʃ]
     assert_eq!(w("marznąć"), "mˈaɾznɔɲtɕ");
     assert_eq!(w("przemarznąć"), "pʃɛmˈaɾznɔɲtɕ");
+}
+
+#[test]
+fn a_prefix_keeps_its_d() {
+    // two sounds, [d] and [z]: not the one sound [dz]
+    let phones = |t: &str| word(t).iter().map(|s| s.ipa.clone()).collect::<Vec<_>>();
+    assert_eq!(phones("odznaka"), ["ɔ", "d", "z", "n", "a", "k", "a"]);
+    for (t, second) in [("nadzór", "z"), ("nieodzowny", "z"), ("przedzamcze", "z"), ("ponadzmysłowy", "z"), ("podżegać", "ʒ"), ("odżywka", "ʒ"), ("podziemny", "ʑ"), ("przedzimie", "ʑ")] {
+        let p = phones(t);
+        assert!(p.windows(2).any(|x| x[0] == "d" && x[1] == second), "{t}: {p:?}");
+    }
+    // the stem's own dz, dzi or dż after a prefix without a d, and words that only look prefixed
+    for (t, one) in [("nadzy", "dz"), ("podzwonić", "dz"), ("podział", "dʑ"), ("nadzieja", "dʑ"), ("odzież", "dʑ"), ("przedział", "dʑ"), ("podziękować", "dʑ"), ("wodza", "dz"), ("budżet", "dʒ")] {
+        assert!(phones(t).iter().any(|x| x == one), "{t}: {:?}", phones(t));
+    }
+    // and a typed hyphen can break there
+    assert_eq!(sung("od-zna-ka"), ["od", "zna", "ka"]);
+    assert_eq!(lyrics_to_syllables("od-zna-ka").iter().map(parts).collect::<Vec<_>>(), [".ɔ.d", "zn.a.", "k.a."]);
+}
+
+#[test]
+fn letters_typed_with_combining_marks_are_the_same_letters() {
+    let nfd = "re\u{328}ka z\u{307}o\u{301}\u{142}w s\u{301}wie\u{328}ta pi\u{119}c\u{301}";
+    assert_eq!(pl(nfd), pl("ręka żółw święta pięć"));
+    assert_eq!(sung(nfd), sung("ręka żółw święta pięć"));
+}
+
+#[test]
+fn polish_words_beside_mandarin_in_speech() {
+    let (g, es, zh) = (Default::default(), SpanishG2P::new(), MandarinLexicon::new());
+    let p = speak::to_phrases("Dzień dobry, nǐ hǎo 你好", Lang::Pl, &g, &es, &zh);
+    assert_eq!(p[0].words, ["dzień", "dobry"]);
+    assert_eq!(shown(&p[0].segments), pl("Dzień dobry").replace("dˈɔbɾɨ", &shown(&word("dobry"))));
+    // without Mandarin, Polish's own reader, whole
+    assert_eq!(speak::to_phrases("Jestem w domu.", Lang::Pl, &g, &es, &zh)[0].words, ["jestem", "w domu"]);
 }
 
 #[test]
@@ -311,6 +347,10 @@ fn latin_script_is_polish_only_when_chosen() {
     let text = |lang| lyrics_in("pół późno", &no_dict, &MandarinLexicon::new(), lang).into_iter().map(|s| s.text).collect::<Vec<_>>();
     // ó is a pinyin tone mark too: in Polish, pinyin doesn't get a piece of the word
     assert_eq!(text(Lang::Pl), ["pół", "pó", "źno"]);
+    // pinyin that can't be Polish stays pinyin, as with the other languages
+    let mixed = lyrics_to_syllables("pół ni3hao3 późno nǐhǎo pó");
+    assert_eq!(mixed.iter().map(|s| (s.text.as_str(), s.tone)).collect::<Vec<_>>(),
+        [("pół", None), ("ni3", Some(2)), ("hao3", Some(3)), ("pó", None), ("źno", None), ("nǐ", Some(2)), ("hǎo", Some(3)), ("pó", None)]);
     assert!(text(Lang::En).iter().all(|t| !t.contains('ł')));
     // other scripts still go to their own front ends
     let mixed = lyrics_to_syllables("dom 빵야 дом");

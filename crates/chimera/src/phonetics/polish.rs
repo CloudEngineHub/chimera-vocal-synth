@@ -1,6 +1,6 @@
 //! Polish text → phoneme segments. Polish spelling is close to phonemic, so letters map to sounds
 //! by rule and no dictionary is needed (standard Warsaw pronunciation):
-//! - Digraphs are one sound: sz [ʃ], cz [tʃ], rz and ż [ʒ], dż [dʒ], ch and h [x], dz [dz]. The
+//! - Digraphs are one sound (but not across a prefix: "odznaka" [ɔd.znaka] is od- and z): sz [ʃ], cz [tʃ], rz and ż [ʒ], dż [dʒ], ch and h [x], dz [dz]. The
 //!   sz series is the inventory's postalveolars, not its retroflexes: [tʂ] never quite closes (its
 //!   closure stayed ~13 dB louder than [tʃ]'s) and its release is 8 dB weaker, [ʂ] hisses 8 dB
 //!   below [ʃ] and [ʐ] 6 dB below [ʒ], so they sounded mushy and weak; Polish sz is a flat
@@ -32,9 +32,10 @@
 //! forms. Numbers are not read out yet.
 
 use super::english::{Phrase, is_phrase_punct, split_keeping};
-use super::mandarin::MandarinLexicon;
+use super::mandarin::{MandarinLexicon, Pinyin};
 use super::syllables::{FrontEnd, Lang, lyrics_in};
 use super::{Intonation, Segment, Syllable};
+use std::borrow::Cow;
 
 /// A doubled consonant lasts this many times what the duration rules give it (as Turkish's).
 const GEMINATE: f64 = 1.6;
@@ -59,6 +60,32 @@ const VOWEL_FINAL: f64 = 0.55;
 /// A vowel the length factors above apply to (y keeps [`Y_LENGTH`]).
 fn shortened(ipa: &str) -> bool {
     matches!(ipa, "a" | "ɛ" | "i" | "ɔ" | "u")
+}
+
+/// Letters typed as a base and a combining mark (NFD, as macOS file names and some editors write
+/// them: `e` + U+0328) → the precomposed ones, so a mark never splits a word. Only Polish's own:
+/// pinyin's marks stay as typed.
+pub(crate) fn normalize_nfc(text: &str) -> Cow<'_, str> {
+    if !text.contains(['\u{0301}', '\u{0307}', '\u{0328}']) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let composed = out.chars().last().and_then(|base| {
+            let (bases, letters) = match c {
+                '\u{0301}' => ("cnoszCNOSZ", "ćńóśźĆŃÓŚŹ"),
+                '\u{0307}' => ("zZ", "żŻ"),
+                '\u{0328}' => ("aeAE", "ąęĄĘ"),
+                _ => return None,
+            };
+            letters.chars().nth(bases.find(base)?)
+        });
+        if composed.is_some() {
+            out.pop();
+        }
+        out.push(composed.unwrap_or(c));
+    }
+    Cow::Owned(out)
 }
 
 pub fn is_letter(c: char) -> bool {
@@ -113,19 +140,20 @@ enum Soft {
 }
 
 /// The consonant grapheme at `i`: its sound, its letters, and what an i after it does.
-fn grapheme(w: &[char], i: usize, split_rz: bool) -> (&'static str, usize, Soft) {
+/// `split`: its two letters are two sounds ([`splits`]).
+fn grapheme(w: &[char], i: usize, split: bool) -> (&'static str, usize, Soft) {
     let next = w.get(i + 1).copied();
     match (w[i], next) {
         ('d', Some('ź')) => ("dʑ", 2, Soft::None),
-        ('d', Some('ż')) => ("dʒ", 2, Soft::None),
-        ('d', Some('z')) => ("dz", 2, Soft::To("dʑ")),
+        ('d', Some('ż')) if !split => ("dʒ", 2, Soft::None),
+        ('d', Some('z')) if !split => ("dz", 2, Soft::To("dʑ")),
         ('d', _) => ("d", 1, Soft::Glide),
         ('c', Some('z')) => ("tʃ", 2, Soft::None),
         ('c', Some('h')) => ("x", 2, Soft::Palatal),
         ('c', _) => ("ts", 1, Soft::To("tɕ")),
         ('s', Some('z')) => ("ʃ", 2, Soft::None),
         ('s', _) => ("s", 1, Soft::To("ɕ")),
-        ('r', Some('z')) if !split_rz => ("ʒ", 2, Soft::None),
+        ('r', Some('z')) if !split => ("ʒ", 2, Soft::None),
         ('r', _) => ("ɾ", 1, Soft::Glide),
         ('z', _) => ("z", 1, Soft::To("ʑ")),
         ('n', _) => ("n", 1, Soft::To("ɲ")),
@@ -153,10 +181,38 @@ fn grapheme(w: &[char], i: usize, split_rz: bool) -> (&'static str, usize, Soft)
 /// Words where rz is r and z, not [ʒ] ("marznąć", "zamarzać").
 const RZ_SPLIT: &[&str] = &["marzn", "marzł", "zamarza", "tarzan"];
 
-/// The indices of the r's in `w` that are r and z, not rz: only the rz inside a listed stem, so
-/// "przemarznąć" keeps prze- [pʃɛ].
-fn rz_splits(w: &[char]) -> Vec<usize> {
-    let mut out = Vec::new();
+/// Prefixes in d: before a stem in z or ż, the d is the prefix's ("od-znaka", "pod-żegać").
+const D_PREFIXES: &[&str] = &["od", "nad", "ponad", "pod", "przed"];
+/// What can stand before one of them ("nie-od-zowny").
+const BEFORE_PREFIX: &[&str] = &["", "nie", "naj"];
+/// Stems in zi a prefix in d meets ("pod-ziemny", "przed-zimie"). Any other d and zi is dzi, a
+/// stem's own sound after a prefix without the d ("po-dział", "na-dzieja", "prze-dzierać").
+const ZI_STEMS: &[&str] = &["ziem", "zimi", "zimo", "ziębi"];
+/// Stems in dz that look like a prefix in d and z ("po-dzwonić").
+const DZ_STEMS: &[&str] = &["zwon", "zwan"];
+
+/// The index of a prefix's d before the z or ż of its stem, which are two sounds.
+fn prefix_split(w: &[char]) -> Option<usize> {
+    let word: String = w.iter().collect();
+    BEFORE_PREFIX.iter().find_map(|before| {
+        D_PREFIXES.iter().find_map(|prefix| {
+            let stem = word.strip_prefix(before)?.strip_prefix(prefix)?;
+            let two = stem.starts_with('ż')
+                || if stem.starts_with("zi") {
+                    ZI_STEMS.iter().any(|s| stem.starts_with(s))
+                } else {
+                    // "nadzy" (naked) has dz; a stem is longer
+                    stem.starts_with('z') && stem.chars().count() > 2 && !DZ_STEMS.iter().any(|s| stem.starts_with(s))
+                };
+            two.then(|| before.len() + prefix.len() - 1)
+        })
+    })
+}
+
+/// The indices of the letters in `w` that don't make a digraph with the z or ż after them: a
+/// prefix's d ([`prefix_split`]), and the r of a listed stem, so "przemarznąć" keeps prze- [pʃɛ].
+fn splits(w: &[char]) -> Vec<usize> {
+    let mut out = Vec::from_iter(prefix_split(w));
     for stem in RZ_SPLIT {
         let s: Vec<char> = stem.chars().collect();
         let r = s.windows(2).position(|x| x == ['r', 'z']).unwrap_or(0);
@@ -170,7 +226,7 @@ fn rz_splits(w: &[char]) -> Vec<usize> {
 }
 
 fn letters_to_phones(w: &[char]) -> Vec<Phone> {
-    let splits = rz_splits(w);
+    let splits = splits(w);
     let mut out = Vec::with_capacity(w.len() + 2);
     let mut long = false;
     let mut i = 0;
@@ -515,6 +571,27 @@ fn sung_syllables(typed: &str, before: Option<&str>, cuts: &[usize]) -> Vec<Syll
         .collect()
 }
 
+/// Pinyin beside Polish, which shares ó with its tone marks: a word spelled only with Polish letters
+/// is Polish ("pó", "pół"); one with a tone number or another mark ("ni3hao3", "nǐhǎo") is pinyin,
+/// as with the other languages. The scan takes Polish's letters too, so pinyin never gets a piece
+/// of a Polish word.
+pub struct MarkedPinyin;
+
+impl FrontEnd for MarkedPinyin {
+    fn starts(&self, c: char) -> bool {
+        Pinyin.starts(c)
+    }
+    fn continues(&self, c: char) -> bool {
+        Pinyin.continues(c) || is_letter(c)
+    }
+    fn claims(&self, word: &str) -> bool {
+        word.chars().any(|c| !is_letter(c) && c != '\'') && Pinyin.claims(word)
+    }
+    fn word(&self, word: &str) -> Vec<Syllable> {
+        Pinyin.word(word)
+    }
+}
+
 /// The Polish front end for the lyrics router ([`super::syllables::read_lyrics`]). Polish is
 /// written in Latin letters, so the router can't tell it from English by script: the player
 /// chooses it ([`Lang`]). Typed hyphens split a word your way, as in English.
@@ -565,32 +642,50 @@ const QUESTION_WORDS: &[&str] = &[
 /// Conjunctions that can come before a question word.
 const LEADING: &[&str] = &["a", "i", "no", "ale", "więc", "to"];
 
+/// A stretch of text's words.
+fn words_in(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !is_letter(c)).filter(|w| !w.is_empty()).map(str::to_string)
+}
+
+/// Words → their segments, each ending at a word end, and the words said (lower case; a word with
+/// no vowel is said with the next one and shown with it).
+fn said(words: Vec<String>) -> (Vec<Segment>, Vec<String>) {
+    let mut segs: Vec<Segment> = Vec::new();
+    let mut said: Vec<String> = Vec::new();
+    let mut before: Option<String> = None;
+    let n = words.len();
+    for (k, w) in words.into_iter().enumerate() {
+        if !has_vowel(&w) && k + 1 < n {
+            before = Some(w);
+            continue;
+        }
+        let b = before.take();
+        let mut ws = word_after(&w, b.as_deref());
+        let Some(last) = ws.last_mut() else { continue };
+        last.word_end = Some(true);
+        segs.append(&mut ws);
+        let w: String = w.chars().map(lower).collect();
+        said.push(match b {
+            Some(b) => format!("{} {w}", b.to_lowercase()),
+            None => w,
+        });
+    }
+    (segs, said)
+}
+
+/// A stretch of text inside another script's phrase (Latin words in a Mandarin line), read as
+/// [`to_phrases`] reads Polish (a phrase's last vowel is the phrase's, so it isn't shortened here).
+pub fn speak_words(text: &str) -> (Vec<Segment>, Vec<String>) {
+    said(words_in(&normalize_nfc(text)).collect())
+}
+
 /// Polish text → phrases of segments. Phrase punctuation breaks phrases as in English; a word
 /// with no vowel is said with the next and shown with it ("w domu").
 pub fn to_phrases(text: &str) -> Vec<Phrase> {
     let mut phrases = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut flush = |delim: &str, words: &mut Vec<String>| {
-        let mut segs: Vec<Segment> = Vec::new();
-        let mut said: Vec<String> = Vec::new();
-        let mut before: Option<String> = None;
-        let n = words.len();
-        for (k, w) in words.drain(..).enumerate() {
-            if !has_vowel(&w) && k + 1 < n {
-                before = Some(w);
-                continue;
-            }
-            let b = before.take();
-            let mut ws = word_after(&w, b.as_deref());
-            let Some(last) = ws.last_mut() else { continue };
-            last.word_end = Some(true);
-            segs.append(&mut ws);
-            let w: String = w.chars().map(lower).collect();
-            said.push(match b {
-                Some(b) => format!("{} {w}", b.to_lowercase()),
-                None => w,
-            });
-        }
+        let (mut segs, said) = said(std::mem::take(words));
         if segs.is_empty() {
             return;
         }
@@ -611,11 +706,11 @@ pub fn to_phrases(text: &str) -> Vec<Phrase> {
         };
         phrases.push(Phrase { segments: segs, intonation: if question { Intonation::Question } else { Intonation::Statement }, pause, words: said });
     };
-    for part in split_keeping(text, is_phrase_punct) {
+    for part in split_keeping(&normalize_nfc(text), is_phrase_punct) {
         if !part.is_empty() && part.chars().all(is_phrase_punct) {
             flush(&part, &mut words);
         } else {
-            words.extend(part.split(|c: char| !is_letter(c)).filter(|w| !w.is_empty()).map(str::to_string));
+            words.extend(words_in(&part));
         }
     }
     flush("", &mut words);

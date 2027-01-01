@@ -286,6 +286,16 @@ pub const BODY_MALE: HumanBody = HumanBody { name: "Adult male", scale: 1.0, pha
 pub const BODY_FEMALE: HumanBody = HumanBody { name: "Adult female", scale: 0.9, pharynx: 0.88, tongue_radius: 2.2, lip_width: 4.4, fold_length: 0.67, open_phase: 0.13 };
 pub const BODY_CHILD: HumanBody = HumanBody { name: "Child", scale: 0.74, pharynx: 0.8, tongue_radius: 2.15, lip_width: 4.0, fold_length: 0.35, open_phase: 0.13 };
 
+impl HumanBody {
+    /// Blend the speaking adjustments for thinner adult folds out
+    /// again as their length approaches that of the child.
+    pub(crate) fn short_adult(self) -> f64 {
+        let thin = clamp(self.open_phase / BODY_FEMALE.open_phase, 0., 1.);
+        let adult = (self.fold_length - BODY_CHILD.fold_length) / (BODY_FEMALE.fold_length - BODY_CHILD.fold_length);
+        thin * clamp(adult, 0., 1.)
+    }
+}
+
 /// The three human bodies by their short names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -326,27 +336,58 @@ impl BodyName {
 /// anatomy, the calibrated phoneme targets, the default pitch) blends with these weights; at a
 /// preset it is exactly that preset.
 ///
-/// Deserializes from a preset name (`"female"`) or `{ "female": f, "child": c }`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+/// `length` scales the blended tract (1 = the blend's own; [`BodyMix::LENGTH`] bounds it): a voice
+/// preset's longer or shorter tract on the same body. It leaves the weights, and everything
+/// planned from them, alone.
+///
+/// Deserializes from a preset name (`"female"`) or `{ "female": f, "child": c, "length": l }`
+/// (`length` optional); serializes `length` only when it isn't 1.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct BodyMix {
     pub female: f64,
     pub child: f64,
+    #[serde(skip_serializing_if = "is_unit")]
+    pub length: f64,
+}
+
+fn is_unit(x: &f64) -> bool {
+    *x == 1.0
+}
+
+impl Default for BodyMix {
+    fn default() -> BodyMix {
+        BodyMix::MALE
+    }
 }
 
 impl BodyMix {
-    pub const MALE: BodyMix = BodyMix { female: 0.0, child: 0.0 };
-    pub const FEMALE: BodyMix = BodyMix { female: 1.0, child: 0.0 };
-    pub const CHILD: BodyMix = BodyMix { female: 0.0, child: 1.0 };
+    pub const MALE: BodyMix = BodyMix { female: 0.0, child: 0.0, length: 1.0 };
+    pub const FEMALE: BodyMix = BodyMix { female: 1.0, child: 0.0, length: 1.0 };
+    pub const CHILD: BodyMix = BodyMix { female: 0.0, child: 1.0, length: 1.0 };
+    /// The tract length's range.
+    pub const LENGTH: (f64, f64) = (0.75, 1.25);
 
-    /// Clamped to 0..1 (non-finite values count as 0).
+    /// Clamped to 0..1 (non-finite values count as 0), at the blend's own tract length.
     pub fn new(female: f64, child: f64) -> BodyMix {
         let c = |x: f64| if x.is_finite() { clamp(x, 0.0, 1.0) } else { 0.0 };
-        BodyMix { female: c(female), child: c(child) }
+        BodyMix { female: c(female), child: c(child), length: 1.0 }
+    }
+
+    /// The same blend with its tract scaled by `length`, clamped to [`BodyMix::LENGTH`] (a
+    /// non-finite value counts as 1).
+    pub fn with_length(self, length: f64) -> BodyMix {
+        let length = if length.is_finite() { clamp(length, BodyMix::LENGTH.0, BodyMix::LENGTH.1) } else { 1.0 };
+        BodyMix { length, ..self }
+    }
+
+    /// Every field clamped into its range (what the engine builds from).
+    pub fn clamped(self) -> BodyMix {
+        BodyMix::new(self.female, self.child).with_length(self.length)
     }
 
     /// Weights of male, female and child (they sum to 1).
     pub fn weights(self) -> [(BodyName, f64); 3] {
-        let BodyMix { female: f, child: c } = BodyMix::new(self.female, self.child);
+        let BodyMix { female: f, child: c, .. } = BodyMix::new(self.female, self.child);
         [(BodyName::Male, (1.0 - c) * (1.0 - f)), (BodyName::Female, (1.0 - c) * f), (BodyName::Child, c)]
     }
 
@@ -375,8 +416,14 @@ impl BodyMix {
         self.weights().iter().fold(0.0, |acc, (b, w)| acc + w * f(*b))
     }
 
-    /// The blended anatomy (named after the nearest preset).
+    /// The blended anatomy (named after the nearest preset), its size scaled by `length`.
     pub fn body(self) -> HumanBody {
+        let mut body = self.blended();
+        body.scale *= self.clamped().length;
+        body
+    }
+
+    fn blended(self) -> HumanBody {
         if let Some(b) = self.preset() {
             return b.body();
         }
@@ -419,11 +466,16 @@ impl<'de> Deserialize<'de> for BodyMix {
                 female: f64,
                 #[serde(default)]
                 child: f64,
+                #[serde(default = "unit")]
+                length: f64,
             },
+        }
+        fn unit() -> f64 {
+            1.0
         }
         Ok(match Wire::deserialize(d)? {
             Wire::Name(s) => BodyMix::from(s.as_str()),
-            Wire::Mix { female, child } => BodyMix::new(female, child),
+            Wire::Mix { female, child, length } => BodyMix::new(female, child).with_length(length),
         })
     }
 }
@@ -605,6 +657,36 @@ impl Scratch {
             outline: line(),
         }
     }
+
+    /// Flatten the back of a lowered tongue. A circle fits the high
+    /// vowels well, but the back of an open vowel is much flatter in
+    /// sagittal MRI. Stretch along the slope of the dorsum and shorten
+    /// across it by the reciprocal, preserving area on the central arc.
+    /// Fade into the root and blade so the vallecula and tip stay put.
+    fn flatten_dorsum(&mut self, centre: Vec2, radius: f64, stretch: f64) {
+        let normal = -stretch / (1.0 + stretch);
+        let (c, s) = (cos(35.0 * DEG), sin(35.0 * DEG));
+        let xx = c * c * stretch + s * s * normal;
+        let xy = c * s * (stretch - normal);
+        let yy = s * s * stretch + c * c * normal;
+        let deform = |p: Vec2, weight: f64| {
+            let d = sub(p, centre);
+            let front = smoothstep(0.1, 1.1, d.x / radius);
+            let w = weight * (1.0 - 0.55 * front);
+            add(p, v(w * (xx * d.x + xy * d.y), w * (xy * d.x + yy * d.y)))
+        };
+        let last = (self.root.len() - 1) as f64;
+        for (i, point) in self.root.iter_mut().enumerate() {
+            *point = deform(*point, smoothstep(0.25, 1.0, i as f64 / last));
+        }
+        for point in &mut self.arc_pts {
+            *point = deform(*point, 1.0);
+        }
+        let last = (self.blade.len() - 1) as f64;
+        for (i, point) in self.blade.iter_mut().enumerate() {
+            *point = deform(*point, 1.0 - smoothstep(0.0, 0.85, i as f64 / last));
+        }
+    }
 }
 
 impl HumanFrame {
@@ -648,6 +730,10 @@ pub struct HumanVocalTract {
     /// unit normals at the contacts, pointing from the roof into the airway (body coords)
     pub contact_tip_n: Vec2,
     pub contact_body_n: Vec2,
+    /// Current inward movement of the faucial arches, 0..1.
+    pub(crate) fauces: f64,
+    /// Pitch excursion followed by the lower throat, in semitones.
+    pub(crate) laryngeal_pull: f64,
     pub area_law: AreaLaw,
 }
 
@@ -668,6 +754,8 @@ impl HumanVocalTract {
             contact_body: 1.0,
             contact_tip_n: v(0.0, -1.0),
             contact_body_n: v(0.0, -1.0),
+            fauces: 0.0,
+            laryngeal_pull: 0.0,
             area_law: AreaLaw { pharynx: (2.0, 1.4), oral: (2.6, 1.4), front: (2.0, 1.4), ahead: (1.6, 1.4) },
         };
         let p = |x: f64, y: f64| t.p(x, y);
@@ -824,11 +912,22 @@ impl HumanVocalTract {
 
         // ---- tongue
         let r = self.body.tongue_radius * k;
-        let b = this.p(a.tb_x, a.tb_y);
+        // On an open vowel the blade can drop almost 2 cm. If the
+        // back descends in lockstep, too much tongue disappears from
+        // the space under the palate. Let some of that displacement
+        // lift the dorsum. Fade out before a high vowel or a seal.
+        let lowered = self.fauces * (1.0 - smoothstep(6.18, 6.90, a.tb_y));
+        let drop = NEUTRAL.tt_y - a.tt_y;
+        let lift = 0.25 * lowered * drop * smoothstep(0., 0.5, drop);
+        let b = this.p(a.tb_x, a.tb_y + lift);
         let b0 = this.p(NEUTRAL.tb_x, NEUTRAL.tb_y);
         let vallecula = add(this.p(0.75, 3.3), v(0.45 * (b.x - b0.x) + a.root * k, 0.3 * (b.y - b0.y) + 0.55 * lar));
-        let epi_base = add(this.p(0.3, 2.4), v(0.0, lar));
-        let epi_tip = add(this.p(0.0, 4.5), v(0.35 * (vallecula.x - 0.75 * k), lar * 0.8 + 0.15 * (b.y - b0.y)));
+        // The front wall above the folds moves anteriorly with
+        // rising pitch, about 0.2 mm per semitone. Ease the pull
+        // with the arches under pressure during a stop.
+        let pull = self.laryngeal_pull * self.fauces;
+        let epi_base = add(this.p(0.3, 2.4), v(0.022 * pull * k, lar));
+        let epi_tip = add(this.p(0.0, 4.5), v(0.35 * (vallecula.x - 0.75 * k) + 0.018 * pull * k, lar * 0.8 + 0.15 * (b.y - b0.y)));
         let th_b = 200.0 * DEG;
         let p_b = polar(b, r, th_b);
         let tan_b = v(sin(th_b), -cos(th_b));
@@ -879,6 +978,15 @@ impl HumanVocalTract {
             for q in sc.blade[1..nb - 1].iter_mut() {
                 *q = dip(*q);
             }
+        }
+        // Follow the arches as they narrow. At full stretch the adult
+        // back has a radius of curvature near 29 mm instead of 22 mm.
+        // Release the stretch as either the body or the tip starts
+        // to rise. Keeping it through the T in "that can't" delayed
+        // the seal until the tip was already starting back down.
+        if lowered > 0.0 && a.tt_y < 8.75 {
+            let tip = 1.0 - smoothstep(6.75, 8.75, a.tt_y);
+            sc.flatten_dorsum(b, r, 0.13 * (lowered * tip));
         }
         // underside back to the frenulum / floor of mouth (jaw-carried)
         let fren = j(5.7, 6.15);
@@ -1210,11 +1318,17 @@ impl HumanVocalTract {
                 grid[i].area = lim;
             }
         }
-        // lateral channel (for /l/): keeps a side passage open around a midline tip closure
+        // Air can pass around the sides of the tongue in /l/, even
+        // at the incisors in "clear". In front of the teeth, limit
+        // that extra opening to the space between the lips. Otherwise
+        // air can bypass a complete lip seal in "we'll be".
         if a.lateral > 0.0 {
+            let outlet = grid[grid.len() - 1].area;
+            let side = a.lateral * 0.35 * k * k;
             for g in grid.iter_mut() {
                 if g.region >= 2 && dist(g.mid, tip) < 1.4 * k {
-                    g.area = js_max(g.area, a.lateral * 0.35 * k * k);
+                    let open = if g.region == 3 { js_min(side, outlet) } else { side };
+                    g.area = js_max(g.area, open);
                 }
             }
         }
@@ -1234,6 +1348,25 @@ impl HumanVocalTract {
         f.lip_s = grid[last].s;
         f.pharynx_length = if split_index > 0 { grid[split_index as usize].s } else { grid[n_ph].s };
         f.length = f.lip_s;
+        // The distance in the side view misses the narrowing between
+        // the arches at the back of the mouth. Taper the width along
+        // the centreline, leaving tongue contact and thin slits alone.
+        // Neither the sagittal outline nor the nasal port moves here.
+        if self.fauces > 0.0 {
+            let centre = f.pharynx_length + 0.23 * k;
+            // Draw the sides in less on the shorter adult pharynx.
+            // Offset their resting position so pressure can still
+            // push them apart by the same amount until fully open.
+            let inward = js_max(0., self.fauces - 0.40 * self.body.short_adult());
+            for g in grid.iter_mut() {
+                let x = (g.s - centre) / (2.64 * k);
+                if x.abs() < 1.0 {
+                    let r = 1.0 - x * x;
+                    let open = smoothstep(0.08 * k, 1.96 * k, g.d);
+                    g.area *= 1.0 - inward * open * r * r * 0.45;
+                }
+            }
+        }
         f.lip_area = grid[last].area;
 
         // ---- drawing parts
@@ -1295,7 +1428,10 @@ impl HumanVocalTract {
                 area = lerp(f(u0 - r), f(u0 + r), (u - (u0 - r)) / (2.0 * r));
             }
         }
-        area * self.k * self.k
+        // Carry the opening down into the tube above the true folds,
+        // fading out below the ventricle.
+        let upper = clamp((u - 0.25) * 4.0, 0.0, 1.0);
+        area * self.k * self.k * (1.0 + 0.013 * self.laryngeal_pull * upper)
     }
 
     /// Resample the tract into two uniform tubes (pharynx: glottis→velum, oral: velum→lips).

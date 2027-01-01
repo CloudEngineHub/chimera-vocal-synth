@@ -40,13 +40,20 @@
   --white: #eef6f8;
   --amber: #ffb340;
   --glow-blue: 0 0 1.5px rgba(79, 182, 242, 0.9), 0 0 6px rgba(79, 182, 242, 0.4);
+  /* text inks (docs/ui-redesign.md → Type): --blue-dim, --blue-mid and --frame are for lines,
+     never text. --ink is values, titles and the active state; --label is names and ticks;
+     --label-quiet is subtitles and hints (10:1 or more on black); --blue (9:1) stays for chrome. */
+  --ink: #eaf7ff;
+  --label: #a9dcf8;
+  --label-quiet: #7cbfe6;
+  --line-strong: #2a6a95;
   /* older names, remapped so screens not yet redrawn sit on black in blue and amber */
   --black: #000000;
   --console: #000000;
   --inset: #000000;
   --line: var(--frame);
   --text: var(--blue);
-  --text-dim: var(--blue-mid);
+  --text-dim: var(--label);
   --caliper: var(--amber);
   --caliper-dim: rgba(255, 179, 64, 0.45);
   --radius-s: 0;
@@ -81,6 +88,17 @@ button,
 input {
   font: inherit;
   color: inherit;
+}
+
+/* form controls don't inherit the weight; without this they fall back to Hershey Light */
+select,
+textarea {
+  font-weight: 500;
+}
+
+::placeholder {
+  color: var(--label-quiet);
+  opacity: 1;
 }
 
 :focus-visible {
@@ -236,7 +254,7 @@ button.primary.large {
   margin: 24px;
   color: var(--text-dim);
   font-size: 12px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -394,14 +412,6 @@ input[type="range"]::-moz-range-thumb {
   border-color: var(--text-dim);
 }
 
-.transcription {
-  margin: 0;
-  font-size: 17px;
-  color: var(--text);
-  word-break: break-word;
-  min-height: 1.4em;
-}
-
 .dim {
   color: var(--text-dim);
   font-size: 13px;
@@ -427,7 +437,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .ipa-chart thead th {
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -669,7 +679,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .pad-air {
-  font-size: 11.5px;
+  font-size: 12px;
   font-stretch: 87%;
   color: var(--text-dim);
 }
@@ -678,16 +688,8 @@ input[type="range"]::-moz-range-thumb {
   position: absolute;
   top: 6px;
   right: 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-dim);
-  opacity: 0.7;
-}
-
-.transport {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
 }
 
 .seq-grid {
@@ -757,7 +759,7 @@ input[type="range"]::-moz-range-thumb {
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 650;
   color: #1d1a10;
   line-height: 1;
@@ -1001,6 +1003,8 @@ body {
   background: #000;
   color: var(--blue);
   font-size: 13px;
+  /* Hershey Medium: the default 400 falls in the Light face's range, a hairline at label sizes */
+  font-weight: 500;
   letter-spacing: 0.06em;
 }
 
@@ -1035,6 +1039,54 @@ body {
   width: 90px;
 }
 
+.volume-icon {
+  display: none;
+}
+
+/* a phone: the name and what goes with it on one row, the tabs edge to edge under it, then the
+   head. The engine's load is a figure for a desktop; a phone that can't keep up is told so in the
+   action bar. Under the plugin's narrowest window, so this is the browser's alone */
+@media (max-width: 640px) {
+  .topbar {
+    gap: 6px 12px;
+  }
+  .topbar-right {
+    flex-wrap: nowrap;
+    gap: 14px;
+  }
+  .topbar > .segmented {
+    order: 1;
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0;
+  }
+  .topbar > .segmented button {
+    padding: 9px 8px;
+    letter-spacing: 0.06em;
+  }
+  .topbar .wordmark {
+    font-size: 20px;
+    letter-spacing: 0.24em;
+  }
+  .volume-icon {
+    display: block;
+    flex: none;
+  }
+  .volume-name {
+    display: none;
+  }
+  .volume {
+    gap: 6px;
+  }
+  .volume input {
+    width: 72px;
+  }
+  .topbar .load {
+    display: none;
+  }
+}
+
 .brand {
   gap: 18px;
   align-items: baseline;
@@ -1049,8 +1101,8 @@ body {
 }
 
 .tagline {
-  font-size: 10px;
-  letter-spacing: 0.18em;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-dim);
 }
@@ -1067,31 +1119,59 @@ body {
 .segmented button {
   border: 1px solid transparent;
   border-radius: 0;
-  padding: 4px 11px;
-  font-size: 12px;
-  letter-spacing: 0.18em;
+  padding: 5px 11px;
+  font-size: 13px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--label);
 }
 
 .segmented button:hover {
-  color: var(--text);
+  color: var(--ink);
   text-shadow: var(--glow-blue);
 }
 
 .segmented button.on {
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   border-color: var(--blue);
   box-shadow: 0 0 5px rgba(79, 182, 242, 0.35), inset 0 0 4px rgba(79, 182, 242, 0.15);
   text-shadow: var(--glow-blue);
 }
 
-/* the body: preset chips and the triangle between them */
+/* the voice's menu, then the body: preset chips and the triangle between them */
 .body-control {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 16px;
+  min-width: 0;
+}
+
+.body-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* one height for everything you press in the head's header */
+.left .body-control .segmented button,
+.left .body-control .menu {
+  box-sizing: border-box;
+  height: 30px;
+}
+.left .body-control .segmented button,
+.left .body-control .menu select {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* wide enough for every name ("California · Female 1"): a select is as wide as its longest option, which is longer
+   where California is greyed out, so the header would move between tabs */
+.left .body-control .menu select {
+  width: 15em;
 }
 
 .body-pad {
@@ -1133,8 +1213,8 @@ body {
 
 .volume,
 .load {
-  font-size: 10px;
-  letter-spacing: 0.16em;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-dim);
 }
@@ -1147,8 +1227,8 @@ body {
 
 .plugin-link {
   color: var(--text-dim);
-  font-size: 11px;
-  letter-spacing: 0.16em;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   text-decoration: none;
   white-space: nowrap;
@@ -1170,14 +1250,14 @@ button.primary,
 .chip {
   appearance: none;
   background: transparent;
-  border: 1px solid var(--frame);
+  border: 1px solid var(--line-strong);
   border-radius: 0;
-  color: var(--text);
+  color: var(--label);
   padding: 5px 11px;
   font-family: var(--font);
-  font-weight: 300;
-  font-size: 11px;
-  letter-spacing: 0.16em;
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   cursor: pointer;
   filter: none;
@@ -1196,16 +1276,30 @@ button.primary.large {
 }
 
 .chip:hover {
-  color: var(--text);
-  border-color: var(--blue-dim);
+  color: var(--ink);
+  border-color: var(--blue-mid);
 }
 
 .chip.on,
 .chip[aria-pressed="true"] {
-  color: var(--text);
+  color: var(--ink);
   border-color: var(--blue);
   box-shadow: 0 0 5px rgba(79, 182, 242, 0.35), inset 0 0 4px rgba(79, 182, 242, 0.15);
   text-shadow: var(--glow-blue);
+}
+
+/* the lit state says so in shape as well as colour: a small square before the label */
+.chip.on::before,
+.chip[aria-pressed="true"]::before,
+.enc-tab.on::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 6px 1px 0;
+  background: var(--blue);
+  box-shadow: 0 0 4px var(--blue);
+  vertical-align: middle;
 }
 
 /* ---------- the wall */
@@ -1266,6 +1360,8 @@ button.primary.large {
   display: inline-flex;
   align-items: center;
   gap: 12px;
+  /* Speak and Sing keep their width as Stop, so the bar beside them stays still */
+  min-width: 120px;
   min-height: 44px;
   padding: 9px 24px 9px 18px;
   background: rgba(255, 179, 64, 0.08);
@@ -1273,9 +1369,9 @@ button.primary.large {
   border-radius: 0;
   color: #fff4dc;
   font-family: var(--font);
-  font-weight: 400;
+  font-weight: 500;
   font-size: 17px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   text-shadow: 0 0 6px rgba(255, 179, 64, 0.55);
   box-shadow: 0 0 10px rgba(255, 179, 64, 0.3), inset 0 0 8px rgba(255, 179, 64, 0.12);
@@ -1316,14 +1412,23 @@ button.primary.large {
 }
 
 /* a creature's calls: several sound buttons side by side, the one sounding lit */
+.right-bestiary .act-row {
+  gap: 8px;
+}
+
 .act-call {
+  min-width: 0;
   min-height: 40px;
   padding: 8px 14px 8px 11px;
   gap: 8px;
   font-size: 12px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   background: transparent;
   box-shadow: none;
+}
+
+.right-bestiary .act-call {
+  padding: 8px 10px 8px 8px;
 }
 
 .act-call .act-icon {
@@ -1342,9 +1447,17 @@ button.primary.large {
   max-width: 200px;
 }
 
+/* what sits beside the main button is one height */
+.act-row .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+}
+
 .act-error {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   letter-spacing: 0.06em;
   /* lighter and heavier than the rest: full --red in the light strokes was hard to read */
@@ -1388,7 +1501,7 @@ button.primary.large {
   color: var(--text);
   font-family: var(--font);
   font-size: 12px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   cursor: pointer;
 }
@@ -1401,7 +1514,7 @@ button.primary.large {
 .screen-tools .menu select {
   min-height: 0;
   padding: 2px 22px 2px 8px;
-  font-size: 9px;
+  font-size: 11px;
   background-position: right 7px center;
 }
 
@@ -1412,15 +1525,22 @@ button.primary.large {
   white-space: nowrap;
 }
 
-/* the body, in the head's header */
+/* the head's header: the voice and body at the left, the view options at the right, or under them
+   from the same left edge */
 .left .screen-head {
   align-items: center;
-  padding-top: 8px;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 10px;
+}
+
+.left .screen-tools {
+  margin-left: 0;
 }
 
 .left .body-control .segmented button {
-  padding: 2px 9px;
-  font-size: 10px;
+  padding: 0 9px;
+  font-size: 12px;
 }
 
 /* ---------- a screen */
@@ -1448,21 +1568,21 @@ button.primary.large {
 
 .screen-title {
   margin: 0;
-  font-size: 12px;
-  font-weight: 300;
-  letter-spacing: 0.2em;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--text);
+  color: var(--ink);
   text-shadow: var(--glow-blue);
 }
 
 .screen-sub {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 10px;
-  letter-spacing: 0.16em;
+  font-size: 12px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--label-quiet);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1491,10 +1611,7 @@ button.primary.large {
    DOM elements sits in flow and fills the body, so the screen grows to fit it. Absolutely
    positioned DOM content has no height of its own and ran over its neighbours when squeezed. */
 .screen-body > .enc-pages,
-.screen-body > .say,
-.screen-body > .lyrics,
-.screen-body > .pads,
-.screen-body > .transport {
+.screen-body > .pads {
   flex: 1 1 auto;
 }
 
@@ -1513,12 +1630,13 @@ button.primary.large {
   min-height: 420px;
 }
 
-/* view options as chips in the face screen's header */
+/* view options in the face screen's header: a quiet checklist, not chips, so the voice and the
+   body are what stands out there */
 .view-toggles {
   position: static;
   flex-direction: row;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 0 14px;
 }
 
 .screen-tools .toggle {
@@ -1534,19 +1652,39 @@ button.primary.large {
 }
 
 .screen-tools .toggle span {
-  border: 1px solid var(--frame);
-  padding: 2px 7px;
-  font-size: 9px;
-  letter-spacing: 0.16em;
+  padding: 6px 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--label);
   cursor: pointer;
 }
 
+/* the box is there on or off, so nothing moves when it fills */
+.screen-tools .toggle span::before {
+  content: "";
+  display: inline-block;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  margin: 0 6px 1px 0;
+  border: 1px solid var(--blue-mid);
+  vertical-align: middle;
+}
+
+.screen-tools .toggle input:checked + span::before {
+  /* the border fills it too: forced colours drop the background and the glow */
+  border: 4px solid var(--blue);
+  background: var(--blue);
+  box-shadow: 0 0 4px var(--blue);
+}
+
+.screen-tools .toggle span:hover {
+  color: var(--ink);
+}
+
 .screen-tools .toggle input:checked + span {
-  color: var(--text);
-  border-color: var(--blue-dim);
-  text-shadow: var(--glow-blue);
+  color: var(--ink);
 }
 
 .screen-tools .toggle input:focus-visible + span {
@@ -1569,25 +1707,29 @@ button.primary.large {
 }
 
 .screen-tools .chip {
-  padding: 2px 8px;
-  font-size: 9px;
+  padding: 4px 9px;
+  font-size: 12px;
 }
 
 .enc-tab {
   appearance: none;
   background: transparent;
-  border: 1px solid var(--frame);
-  color: var(--text-dim);
-  padding: 2px 7px;
+  border: 1px solid var(--line-strong);
+  color: var(--label);
+  padding: 4px 9px;
   font-family: var(--font);
-  font-size: 9px;
-  letter-spacing: 0.16em;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   cursor: pointer;
 }
 
+.enc-tab:hover {
+  color: var(--ink);
+}
+
 .enc-tab.on {
-  color: var(--text);
+  color: var(--ink);
   border-color: var(--blue);
   text-shadow: var(--glow-blue);
 }
@@ -1596,7 +1738,10 @@ button.primary.large {
   flex: 1;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: center;
+  /* the row's encoders centred as a group, each from the top: labels and dials line up whatever
+     their readouts take (a unit under its value) */
+  align-content: center;
+  align-items: start;
 }
 
 .enc-row.cols-2 {
@@ -1614,12 +1759,11 @@ button.primary.large {
 
 .enc-label {
   max-width: 100%;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.25;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.08em;
   text-align: center;
   text-transform: uppercase;
-  opacity: 0.85;
   /* long names (a creature's "Drive (pure → raspy)") wrap to two lines rather than run into the next */
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1672,11 +1816,37 @@ button.primary.large {
   text-shadow: 0 0 2px var(--slot);
 }
 
+/* the unit beside the value, so they read as one quantity (6.0 Hz); it drops under when narrow */
+.enc-readout {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0 4px;
+  max-width: 100%;
+}
+
+/* the shown value (and unit) and hidden copies of the widest it can show share one cell: the box
+   keeps the widest's width (readoutRoom in Encoder.tsx) */
+.enc-value-box,
+.enc-unit-box {
+  display: grid;
+  justify-items: center;
+}
+
+.enc-value-box > *,
+.enc-unit-box > * {
+  grid-area: 1 / 1;
+}
+
+.enc-sizer {
+  visibility: hidden;
+}
+
 .enc-unit {
-  font-size: 9px;
-  letter-spacing: 0.16em;
+  font-size: 12px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  opacity: 0.7;
   white-space: nowrap;
 }
 
@@ -1744,9 +1914,9 @@ button.primary.large {
 }
 
 .panel h2 {
-  font-weight: 300;
+  font-weight: 500;
   font-size: 12px;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--blue);
 }
@@ -1767,7 +1937,7 @@ input[type="text"],
 .pad-name,
 .specimen-name {
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
 }
 
 /* sliders that remain: a thin line, the set part brighter, a small framed thumb */
@@ -1843,16 +2013,108 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
+/* phones, every tab: what you touch comes before what you only watch (Screen's `watch`), so
+   the controls sit right under the head and the charts go last (AGENTS.md; the layout lint checks) */
 @media (max-width: 640px) {
   .app {
     padding: 6px 8px 12px;
   }
   .right-play {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "act" "tube" "folds" "spec" "vowels" "voice" "keys";
+    grid-template-areas: "act" "keys" "vowels" "voice" "tube" "folds" "spec";
   }
   .left .screen-body {
     min-height: 118vw;
+  }
+  /* the head's header, two rows tall enough for a thumb: the voice and the body, then the view
+     options and the triangle. Its parts are laid out as one (display: contents), so the triangle
+     can leave the body's chips for the second row */
+  .left .screen-head {
+    --pad: clamp(40px, 100vw - 320px, 64px);
+    gap: 4px 8px;
+  }
+  .left .body-control,
+  .left .body-row {
+    display: contents;
+  }
+  .left .body-control .menu,
+  .left .body-control .segmented button {
+    height: 36px;
+  }
+  /* the menu is its words and an arrow: the lit chip is the row's one box. It gives way to the
+     chips, cutting a long name short */
+  .left .body-control .menu {
+    flex: 1 1 0;
+    min-width: 0;
+    border: 0;
+  }
+  .left .body-control .menu select {
+    /* as wide as the name chosen; where a browser can't do that, as wide as the longest */
+    field-sizing: content;
+    width: auto;
+    max-width: 100%;
+    padding-left: 0;
+    padding-right: 18px;
+    background-position: right 2px center;
+    text-overflow: ellipsis;
+  }
+  .left .body-row > .segmented {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+  .left .body-control .segmented button {
+    padding-left: 7px;
+    padding-right: 7px;
+    letter-spacing: 0.04em;
+  }
+  .left .screen-tools {
+    order: 1;
+    /* all the triangle leaves, so this starts the second row */
+    flex: 0 0 calc(100% - var(--pad) - 8px);
+  }
+  .left .body-pad {
+    order: 2;
+    position: relative;
+  }
+  .left .body-pad svg {
+    width: var(--pad);
+    height: auto;
+  }
+  /* small to look at, not to hit */
+  .left .body-pad::after {
+    content: "";
+    position: absolute;
+    inset: -4px -8px -8px;
+  }
+  .view-toggles {
+    /* one row down to 360 px */
+    gap: 0 min(10px, 1.4vw);
+    padding: 0;
+  }
+  /* Speak's settings, a row each, edge to edge like the rows above */
+  .right-speak .act-slider {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .right-speak .lang-pick {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+  .right-speak .lang-pick .chip {
+    flex: 1 1 auto;
+  }
+  .right-speak .lang-pick .menu,
+  .right-speak .act-row .lang-pick .menu select {
+    flex: 1 1 100%;
+  }
+  .screen-tools .toggle span {
+    padding: 9px 0;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+  }
+  .screen-tools .toggle span::before {
+    margin-right: 5px;
   }
   .enc-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1863,15 +2125,8 @@ input[type="range"]::-moz-range-thumb {
 /* ---------- Speak */
 .right-speak {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(min-content, 236fr) auto minmax(min-content, 190fr);
-  grid-template-areas: "act act" "say say" "score score" "chart chart" "tube folds";
-}
-
-.s-say { grid-area: say; }
-
-/* the text and its transcription: no floor, or the screen is mostly empty */
-.right-speak .s-say .screen-body {
-  min-height: 0;
+  grid-template-rows: auto minmax(min-content, 236fr) auto minmax(min-content, 190fr);
+  grid-template-areas: "act act" "score score" "chart chart" "tube folds";
 }
 
 /* a select is as wide as its longest option (here a whole sentence); this one always reads Examples */
@@ -1888,61 +2143,150 @@ input[type="range"]::-moz-range-thumb {
 .s-score { grid-area: score; }
 .s-chart { grid-area: chart; }
 
+/* what to say, then how it was read */
 .say {
-  padding: 6px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* the text box, in Speak and Sing: the one bright frame that isn't a button. A copy of the words,
+   unseen in the same grid cell, makes it as tall as they are, between two limits: tall enough that a
+   sentence more or less moves nothing under it, and past the most the text scrolls */
+.words-field {
+  --line: 24px;
+  --pad: 10px;
+  --least: 2;
+  --most: 5;
+  flex: none;
   display: grid;
-  grid-template-rows: auto auto;
-  gap: 8px;
+  grid-template-columns: 32px minmax(0, 1fr) 40px;
+  cursor: text;
+  /* a phone on its side must not enlarge the words but not their copy */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: rgba(79, 182, 242, 0.07);
+  border: 1px solid var(--blue);
+}
+
+.words-field > textarea,
+.words-field::after {
+  grid-area: 1 / 2;
+}
+
+.words-field::after {
+  content: attr(data-text) " ";
+  visibility: hidden;
+  min-height: calc(var(--least) * var(--line) + 2 * var(--pad));
+  max-height: calc(var(--most) * var(--line) + 2 * var(--pad));
   overflow: hidden;
 }
 
-.say-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  min-width: 0;
+.words-field::after,
+.words-field textarea {
+  box-sizing: border-box;
+  /* a border, not padding: scrolled text stops short of the frame */
+  border: solid transparent;
+  border-width: var(--pad) 0;
+  padding: 0;
+  font-family: var(--font);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: var(--line);
+  letter-spacing: 0.06em;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
-.say textarea {
-  flex: 1;
-  min-width: 0;
-  height: 44px;
+.words-field textarea {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   resize: none;
-  padding: 6px 10px;
-  font-size: 14px;
-  line-height: 1.35;
+  background: none;
+  color: var(--ink);
+  scrollbar-width: thin;
+  scrollbar-color: var(--blue-dim) transparent;
 }
 
-.say textarea:focus {
+/* iOS insets a textarea's text by 3 px, whatever its padding: the copy has to wrap where it does */
+@supports (-webkit-touch-callout: none) {
+  .words-field::after {
+    padding: 0 3px;
+  }
+}
+
+.words-field textarea:focus {
   outline: none;
-  border-color: var(--blue-dim);
-  box-shadow: 0 0 5px rgba(79, 182, 242, 0.25);
+  box-shadow: none;
+}
+
+.words-field:focus-within {
+  outline: 2px solid var(--blue);
+  box-shadow: 0 0 10px rgba(79, 182, 242, 0.45);
+}
+
+.words-prompt {
+  grid-area: 1 / 1;
+  padding: var(--pad) 0 0 12px;
+  font-size: 18px;
+  line-height: var(--line);
+  color: var(--blue);
+  user-select: none;
+}
+
+.words-clear {
+  appearance: none;
+  grid-area: 1 / 3;
+  align-self: start;
+  height: calc(var(--line) + 2 * var(--pad));
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--label);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.words-clear:hover {
+  color: var(--white);
+}
+
+/* how the words were read, or what IPA mode won't say: one line, kept while empty; a longer one
+   scrolls sideways (no ellipsis: Chrome keeps it, and hides the rest, when scrolled) */
+.say-read {
+  flex: none;
+  height: 20px;
+  line-height: 20px;
+}
+
+.transcription,
+.say-skipped {
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.transcription::-webkit-scrollbar,
+.say-skipped::-webkit-scrollbar {
+  display: none;
 }
 
 .say .transcription {
-  flex: 1;
-  min-width: 0;
   margin: 0;
   color: var(--amber);
   font-size: 14px;
   letter-spacing: 0.04em;
   text-shadow: 0 0 2px rgba(255, 179, 64, 0.6);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* the transcription, and under it what IPA mode did not say */
-.say-read {
-  flex: 1;
-  min-width: 0;
 }
 
 .say-skipped p {
-  margin: 2px 0 0;
+  display: inline;
+  margin: 0 16px 0 0;
   font-size: 13px;
   color: var(--text-dim);
-  word-break: break-word;
 }
 
 .say-skipped-sym {
@@ -1983,8 +2327,8 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .ipa-chart th {
-  font-size: 8px;
-  font-weight: 300;
+  font-size: 11px;
+  font-weight: 500;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-dim);
@@ -2007,16 +2351,16 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid var(--frame);
   padding: 0 1px;
   text-align: center;
-  height: 18px;
+  height: 22px;
 }
 
 .ipa-chart button.ipa {
   background: transparent;
   border: 0;
   border-radius: 0;
-  color: var(--blue);
+  color: var(--ink);
   font-family: var(--font);
-  font-size: 12px;
+  font-size: 15px;
   line-height: 1.05;
   padding: 0 4px;
   text-transform: none;
@@ -2035,7 +2379,7 @@ input[type="range"]::-moz-range-thumb {
 .ipa-chart .ipa-empty {
   width: auto;
   min-width: 1.3em;
-  height: 16px;
+  height: 20px;
 }
 
 .ipa-chart button.ipa.now {
@@ -2054,7 +2398,7 @@ input[type="range"]::-moz-range-thumb {
 @media (max-width: 1100px) {
   .right-speak {
     grid-template-rows: none;
-    grid-template-areas: "act act" "say say" "score score" "chart chart" "tube folds";
+    grid-template-areas: "act act" "score score" "chart chart" "tube folds";
   }
   .right-speak .screen-body {
     min-height: 200px;
@@ -2064,53 +2408,79 @@ input[type="range"]::-moz-range-thumb {
 @media (max-width: 640px) {
   .right-speak {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "act" "say" "score" "chart" "tube" "folds";
+    grid-template-areas: "act" "chart" "score" "tube" "folds";
   }
-  .say-row {
-    flex-wrap: wrap;
+  .words-field {
+    --least: 3;
+    --most: 7;
+    grid-template-columns: 24px minmax(0, 1fr) 32px;
   }
-  /* room to wrap here, rather than cut the transcription short */
-  .say .transcription {
-    white-space: normal;
+  .words-prompt {
+    padding-left: 8px;
+  }
+  .right-speak .act-row > .menu {
+    flex: 1 1 110px;
+    min-width: 0;
+  }
+  .right-speak .act-row > .menu select {
+    width: 100%;
   }
 }
 
 /* ---------- Sing */
-/* the words right under the button that sings them; the pitch roll only shows what was sung: a
+/* the pitch roll only shows what was sung: a
    smaller share than it had, so the song's button fits a 1280 x 800 window and the keys keep
-   their room */
+   their room. 200fr to the keys' 172fr, as Play's charts: fr rows keep their ratio down to the
+   keys' minimum, and at 240fr that stretched the roll 41 px past its own, so Sing scrolled on a
+   desktop window that fit Play */
 .right-sing {
   grid-template-columns: minmax(0, 342fr) minmax(0, 342fr);
-  grid-template-rows: auto auto minmax(min-content, 240fr) auto minmax(min-content, 172fr);
-  grid-template-areas: "act act" "lyrics lyrics" "roll roll" "spec voice" "keys keys";
+  grid-template-rows: auto minmax(min-content, 200fr) auto minmax(min-content, 172fr);
+  grid-template-areas: "act act" "roll roll" "spec voice" "keys keys";
 }
 
 .s-roll { grid-area: roll; }
-.s-lyrics { grid-area: lyrics; }
+.s-lyrics { grid-area: act; }
 
 .screen-body > .roll-canvas {
   height: 100%;
 }
 
 .lyrics {
-  padding: 6px 14px 10px;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* the plugin's, on a screen of its own */
+.right-sing .s-lyrics .screen-body {
+  min-height: 0;
+  padding: 2px 12px 8px;
+}
+
+.syl-rows {
+  display: flex;
+  align-items: flex-start;
   gap: 8px;
 }
 
-/* as tall as the words: the song's button above took the room the old floor held empty */
-.s-lyrics .screen-body {
-  min-height: 0;
+.to-start {
+  flex: none;
+  min-width: 34px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-/* a row per line of the song (up to four) */
-.lyrics textarea {
-  height: auto;
-  min-height: 30px;
-  resize: none;
-  padding: 5px 10px;
-  font-size: 13px;
+/* a bar, and a triangle pointing at it */
+.start-icon {
+  width: 12px;
+  height: 10px;
+  background: currentcolor;
+  clip-path: polygon(0 0, 16% 0, 16% 50%, 100% 0, 100% 100%, 16% 50%, 16% 100%, 0 100%);
 }
 
 .lyrics .syllables {
@@ -2118,7 +2488,14 @@ input[type="range"]::-moz-range-thumb {
   flex-wrap: wrap;
   align-content: flex-start;
   gap: 4px 0;
+  /* two rows */
+  flex: 1 1 0;
+  min-width: 0;
+  height: 51px;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--blue-dim) transparent;
 }
 
 .syl-wrap {
@@ -2139,20 +2516,20 @@ input[type="range"]::-moz-range-thumb {
   color: var(--text);
   padding: 2px 7px;
   font-family: var(--font);
-  font-size: 10px;
-  letter-spacing: 0.14em;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   cursor: pointer;
 }
 
 .syl.sung {
-  color: var(--blue-mid);
+  /* sung syllables stay visibly behind the upcoming ones (1.9:1 against --text) */
+  color: var(--label-quiet);
   border-color: rgba(19, 57, 84, 0.6);
 }
 
 .syl.held {
   font-style: normal;
-  opacity: 0.8;
 }
 
 .syl.next {
@@ -2178,17 +2555,33 @@ input[type="range"]::-moz-range-thumb {
 .from-start {
   margin-left: 6px;
   padding: 2px 7px;
-  font-size: 9px;
+  font-size: 11px;
+}
+
+/* the tune's menu gives way, so the bar is one row at 1280 px */
+.right-sing .act-row {
+  gap: 10px;
+}
+.right-sing .act-row > .menu {
+  flex: 1 1 150px;
+  min-width: 0;
+  max-width: 220px;
+}
+.right-sing .act-row > .menu select {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 
 .right-sing .enc-label {
-  font-size: 9px;
+  font-size: 11px;
 }
 
 @media (max-width: 1100px) {
   .right-sing {
     grid-template-rows: none;
-    grid-template-areas: "act act" "lyrics lyrics" "roll roll" "spec voice" "keys keys";
+    grid-template-areas: "act act" "roll roll" "spec voice" "keys keys";
   }
   .right-sing .screen-body {
     min-height: 190px;
@@ -2196,27 +2589,47 @@ input[type="range"]::-moz-range-thumb {
   .s-roll .screen-body {
     min-height: 280px;
   }
-  .s-lyrics .screen-body {
-    min-height: 130px;
+  /* keys about as tall as on a wide screen: at the other screens' floor they were 170 px, on keys
+     21 px wide */
+  .right-play .s-keys .screen-body,
+  .right-sing .s-keys .screen-body {
+    min-height: 120px;
   }
 }
 
 @media (max-width: 640px) {
   .right-sing {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "act" "lyrics" "roll" "spec" "voice" "keys";
+    grid-template-areas: "act" "keys" "voice" "roll" "spec";
   }
-  /* 16 px: iOS zooms the page into any smaller field it focuses */
-  .lyrics textarea {
-    font-size: 16px;
+  /* two rows, each from edge to edge: the song's button and tune, then the video and the languages */
+  .right-sing .act-row > .menu {
+    flex-basis: 130px;
+    max-width: none;
+  }
+  .right-sing .act-row > .chip {
+    flex: 1 1 auto;
+  }
+  .right-sing .lang-pick {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+  }
+  .right-sing .lang-pick .chip,
+  .right-sing .lang-pick .menu,
+  .right-sing .lang-pick .menu select {
+    flex: 1 1 auto;
   }
 }
 
 /* ---------- Beatbox */
+/* The pads beside the spectrogram over the tempo: stacked under the spectrogram, their five rows
+   made Beatbox ~90 px taller than any other tab, and a desktop window had to scroll. Only the
+   sequencer's row grows: a row the pads span must not be fr (Chrome then sizes the fr from the
+   pads' whole height, and every fr row inflated to a 1148 px page). */
 .right-beatbox {
   grid-template-columns: minmax(0, 392fr) minmax(0, 292fr);
-  grid-template-rows: auto minmax(min-content, 236fr) minmax(min-content, 176fr) auto auto;
-  grid-template-areas: "act act" "seq seq" "wf wf" "pads transport" "keys keys";
+  grid-template-rows: auto minmax(min-content, 1fr) auto auto auto;
+  grid-template-areas: "act act" "seq seq" "pads wf" "pads transport" "keys keys";
 }
 
 .s-seq { grid-area: seq; }
@@ -2225,8 +2638,10 @@ input[type="range"]::-moz-range-thumb {
 .s-transport { grid-area: transport; }
 
 /* the sequencer as a glowing grid, hits marked with an X (the film's tic-tac-toe board) */
+/* ten rows of a readable height: the grid is laid over the body, so it sets no height itself */
 .s-seq .screen-body {
   overflow-x: auto;
+  min-height: 136px;
 }
 
 .s-seq .seq-grid {
@@ -2250,8 +2665,8 @@ input[type="range"]::-moz-range-thumb {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 9px;
-  letter-spacing: 0.14em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-dim);
   white-space: nowrap;
@@ -2260,7 +2675,7 @@ input[type="range"]::-moz-range-thumb {
 
 .s-seq .seq-label b {
   min-width: 26px;
-  font-weight: 300;
+  font-weight: 500;
   font-size: 12px;
   letter-spacing: 0.02em;
   text-transform: none;
@@ -2311,7 +2726,7 @@ input[type="range"]::-moz-range-thumb {
 .s-seq .cell-note {
   position: absolute;
   inset: auto 0 1px 0;
-  font-size: 8px;
+  font-size: 11px;
   color: var(--amber);
   letter-spacing: 0.04em;
 }
@@ -2366,14 +2781,14 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .s-pads .pad-name {
-  font-size: 9px;
-  letter-spacing: 0.14em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .s-pads .pad-air {
-  font-size: 8px;
-  letter-spacing: 0.12em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-dim);
 }
@@ -2382,28 +2797,11 @@ input[type="range"]::-moz-range-thumb {
   position: absolute;
   top: 3px;
   right: 5px;
-  font-size: 8px;
+  font-size: 11px;
   color: var(--text-dim);
 }
 
 /* transport */
-.s-transport .transport {
-  padding: 4px 14px 10px;
-  display: grid;
-  grid-template-rows: auto minmax(min-content, 1fr) auto auto;
-  gap: 8px;
-  margin: 0;
-}
-
-.transport-encoders {
-  display: flex;
-  flex-direction: column;
-}
-
-.transport-encoders > .enc-pages {
-  flex: 1 1 auto;
-}
-
 .s-transport .enc-dial {
   width: min(60px, 100%);
 }
@@ -2412,31 +2810,35 @@ input[type="range"]::-moz-range-thumb {
   font-size: 22px;
 }
 
-.transport .sbn {
-  display: flex;
+/* the beat as text, in the sequencer's header: as wide as the header has room for, up to a
+   point, and on a line of its own when the title leaves too little */
+.s-seq .screen-tools {
+  flex: 0 1 380px;
+}
+
+.s-seq .sbn {
+  flex: 1;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
 }
 
-.transport .sbn input {
+.s-seq .sbn input {
   flex: 1;
   min-width: 0;
+  padding: 3px 8px;
+  font-size: 12px;
 }
 
-.transport .sbn .dim {
+.s-seq .sbn .dim {
   flex: none;
-  font-size: 8px;
-  letter-spacing: 0.14em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.transport .sbn input {
-  padding: 3px 8px;
-  font-size: 11px;
 }
 
 /* the hit, in big outlined letters over the face */
@@ -2462,16 +2864,15 @@ input[type="range"]::-moz-range-thumb {
 .beat-name,
 .beat-air,
 .beat-step {
-  font-size: 11px;
-  letter-spacing: 0.18em;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--amber);
 }
 
 .beat-air,
 .beat-step {
-  font-size: 9px;
-  opacity: 0.8;
+  font-size: 11px;
 }
 
 /* a compact keys strip */
@@ -2508,7 +2909,11 @@ input[type="range"]::-moz-range-thumb {
 @media (max-width: 640px) {
   .right-beatbox {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "act" "seq" "wf" "pads" "transport" "keys";
+    grid-template-areas: "act" "seq" "pads" "transport" "keys" "wf";
+  }
+  /* alone on its row, as tall as its two dials (beside the pads it matches their height) */
+  .s-transport .screen-body {
+    min-height: 0;
   }
   .beat-overlay {
     top: 10px;
@@ -2533,14 +2938,17 @@ input[type="range"]::-moz-range-thumb {
   min-height: 80px;
 }
 
-/* the gallery is drawings that scale with the screen, laid over its body like a canvas */
+/* One column per creature. On phones the gallery wraps into rows of two. */
 .s-gallery .specimens {
-  position: absolute;
-  inset: 0;
-  padding: 4px 14px 12px;
+  flex: 1;
+  contain: size;
+  max-height: none;
+  padding: 4px 8px 8px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
 }
 
 .s-gallery .specimen {
@@ -2549,7 +2957,8 @@ input[type="range"]::-moz-range-thumb {
   gap: 2px;
   justify-items: center;
   min-height: 0;
-  padding: 6px;
+  padding: 4px 2px;
+  text-align: center;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 0;
@@ -2570,12 +2979,18 @@ input[type="range"]::-moz-range-thumb {
   width: 100%;
   height: 100%;
   min-height: 0;
+  margin: 0;
   filter: drop-shadow(0 0 2px rgba(79, 182, 242, 0.6));
 }
 
+.s-gallery .specimen-name,
+.s-gallery .specimen-latin {
+  padding: 0;
+}
+
 .s-gallery .specimen-name {
-  font-size: 10px;
-  letter-spacing: 0.16em;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--blue);
 }
@@ -2585,29 +3000,32 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .s-gallery .specimen-latin {
-  font-size: 8px;
+  font-size: 11px;
   font-style: normal;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
   text-transform: uppercase;
   color: var(--text-dim);
-  white-space: nowrap;
+  /* at the 11 px floor a binomial doesn't fit a card on one line: it wraps at the space */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
   max-width: 100%;
 }
 
 .cparams-role {
   margin: 2px 14px 0;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.5;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-dim);
 }
 
 .s-cparams .enc-label {
-  font-size: 9px;
-  letter-spacing: 0.12em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
 }
 
 @media (max-width: 1100px) {
@@ -2629,10 +3047,12 @@ input[type="range"]::-moz-range-thumb {
 @media (max-width: 640px) {
   .right-bestiary {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "act" "gallery" "wf" "cparams" "airway" "keys";
+    grid-template-areas: "act" "gallery" "cparams" "keys" "wf" "airway";
   }
   .s-gallery .specimens {
+    grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
   }
   .s-gallery .screen-body {
     min-height: 300px;
@@ -2663,7 +3083,7 @@ input[type="range"]::-moz-range-thumb {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-dim);
 }
@@ -2753,7 +3173,7 @@ html.in-browser .resize-grip {
   align-items: center;
   justify-content: center;
   z-index: 40;
-  color: var(--blue-mid);
+  color: var(--label);
   cursor: nwse-resize;
   touch-action: none;
 }
@@ -2764,10 +3184,33 @@ html.in-browser .resize-grip {
   display: block;
 }
 
-/* ---------- the plugin's spoken lines: one chip per line, cut short if it's long */
-.say-lined {
+/* ---------- Speak in the plugin: the words, a line to a note, keep a row of their own, and the box
+   is always two lines (a window 800 px tall can't scroll) */
+.in-plugin .right-speak {
+  grid-template-rows: auto auto minmax(min-content, 236fr) auto minmax(min-content, 190fr);
+  grid-template-areas: "act act" "say say" "score score" "chart chart" "tube folds";
+}
+.in-plugin .s-say {
+  grid-area: say;
+  border: 0;
+}
+.in-plugin .s-say .screen-body {
+  min-height: 0;
+}
+.in-plugin .say {
   gap: 4px;
 }
+.in-plugin .words-field {
+  --line: 20px;
+  --pad: 5px;
+  --least: 2;
+  --most: 2;
+}
+.in-plugin .words-field textarea,
+.in-plugin .words-field::after {
+  font-size: 16px;
+}
+/* the spoken lines: one chip per line, cut short if it's long */
 .say-lines {
   min-height: 26px;
   max-height: 26px;
@@ -2793,6 +3236,9 @@ html.in-browser .resize-grip {
 .in-plugin .act-row {
   flex-wrap: nowrap;
 }
+.in-plugin .act-row .chip {
+  min-height: 0;
+}
 .in-plugin .act-row > * {
   min-width: 0;
 }
@@ -2814,10 +3260,6 @@ html.in-browser .resize-grip {
   grid-template-rows: auto minmax(min-content, 22%) minmax(min-content, 1fr) auto auto;
   grid-template-areas: "act act" "seq seq" "wf transport" "pads pads" "keys keys";
 }
-/* ten rows of a readable height: its own rows would share out whatever it's given */
-.in-plugin .s-seq .screen-body {
-  min-height: 136px;
-}
 .in-plugin .s-pads .pads {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
@@ -2828,8 +3270,20 @@ html.in-browser .resize-grip {
 .in-plugin .s-pads .pad-air {
   display: none;
 }
-.in-plugin .sbn input {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
+
+/* ---------- the plugin's window doesn't scroll, and a 1120 x 800 window (LAYOUT_MIN) has no
+   room to spare for the larger labels: Play's six encoder tabs stay on one row (a second row
+   pushed the keys 7 px past the window), and Speak's consonant chart keeps the 15 px symbols in
+   shorter cells (its 22 px rows pushed the tube and folds 16 px past it) */
+.in-plugin .enc-tab {
+  padding: 4px 5px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.in-plugin .ipa-chart td {
+  height: 19px;
+}
+.in-plugin .ipa-chart button.ipa,
+.in-plugin .ipa-chart .ipa-empty {
+  height: 18px;
 }

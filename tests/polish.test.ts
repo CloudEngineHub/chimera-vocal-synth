@@ -6,13 +6,14 @@ import { describe, expect, test } from "bun:test";
 import { initEngine } from "./harness.ts";
 
 await initEngine();
-const { polishPhrases, lyricsToSyllables, planPhrases } = await import("../src/wasm/engine.ts");
+const { speakPhrases, lyricsToSyllables, planPhrases } = await import("../src/wasm/engine.ts");
 const { wordSpans } = await import("../src/ui/words.ts");
+const polish = (text: string) => speakPhrases(text, "pl");
 const male = { female: 0, child: 0 };
 
 describe("Polish", () => {
   test("text becomes phrases with Polish sounds and stress", () => {
-    const phrases = polishPhrases("Dzień dobry, masz czas?");
+    const phrases = polish("Dzień dobry, masz czas?");
     expect(phrases.length).toBe(2);
     expect(phrases[0].segments.map((s) => s.ipa).join("")).toBe("dʑɛɲdɔbɾɨ");
     expect(phrases[0].segments.filter((s) => s.stress === 1).map((s) => s.ipa)).toEqual(["ɛ", "ɔ"]);
@@ -21,13 +22,13 @@ describe("Polish", () => {
   });
 
   test("nasal vowels and palatalized consonants reach the planner", () => {
-    const segs = polishPhrases("mąż pies")[0].segments;
+    const segs = polish("mąż pies")[0].segments;
     expect(segs[1]).toMatchObject({ ipa: "ɔ", nasalized: true });
     expect(segs[3]).toMatchObject({ ipa: "p", palatalized: true });
   });
 
   test("each word gets its span in the plan, a vowelless word with the next", () => {
-    const phrases = polishPhrases("Jestem w domu.");
+    const phrases = polish("Jestem w domu.");
     const plan = planPhrases(phrases, { body: male, t0: 0 });
     const words = wordSpans(phrases, plan);
     expect(words.map((w) => w.text)).toEqual(["jestem", "w domu"]);

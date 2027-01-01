@@ -3,7 +3,7 @@
  * measures worklet load, and saves screenshots.
  * Usage: bun tools/e2e.ts [url] [outdir]
  */
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Locator, type Page } from "playwright-core";
 import { mkdirSync } from "node:fs";
 
 const url = process.argv[2] ?? "http://127.0.0.1:5318/";
@@ -119,6 +119,107 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   const again = await sayBox.inputValue();
   logs.push(`[${tag}] example picked: ${JSON.stringify(picked)}, picked again: "${again}"`);
   if (picked.box !== SHELLS || picked.menu !== "" || picked.ipa !== "false" || again !== SHELLS) errors.push(`[${tag}] the Examples menu didn't put the phrase in as text and reset (${JSON.stringify(picked)}, again "${again}")`);
+  // nothing under the text box moves for an example, or for how it was read (the reading wrapped, and
+  // pushed Speak down as it was pressed); the box holds all of a longer text, up to its limit
+  const at = async (sel: string) => Math.round((await page.locator(sel).boundingBox())!.y + (await page.evaluate(() => scrollY)));
+  const hidden = () => page.locator(".words-field textarea").evaluate((t) => t.scrollHeight - t.clientHeight);
+  const spots = new Set<number>();
+  // (Spanish's accent menu comes under the button, so it doesn't count)
+  for (const l of ["Turkish", "Spanish", "Finnish", "English"]) {
+    await page.locator(".right-speak").getByRole("button", { name: l }).click();
+    for (const v of await examples.locator("option:not([disabled])").evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value))) {
+      await examples.selectOption(v);
+      spots.add(await at(".act-primary"));
+      if (await hidden()) errors.push(`[${tag}] the text box hides part of "${v}"`);
+    }
+  }
+  const unsaid = await page.locator(".transcription").textContent();
+  await page.locator(".act-primary").click();
+  await page.waitForFunction((was) => document.querySelector(".transcription")!.textContent !== was, unsaid, { timeout: 15000 });
+  spots.add(await at(".act-primary"));
+  await page.locator(".act-primary").click();
+  logs.push(`[${tag}] Speak's button over every example: ${[...spots].join(", ")} px down`);
+  if (spots.size !== 1) errors.push(`[${tag}] Speak's button moves with the example or its reading: ${[...spots].join(", ")} px`);
+  const beforeClear = await sayBox.inputValue();
+  await page.getByRole("button", { name: "Clear the words" }).click();
+  const cleared = await sayBox.inputValue();
+  await page.keyboard.press("Control+z");
+  if (cleared || (await sayBox.inputValue()) !== beforeClear) errors.push(`[${tag}] clearing the box left "${cleared}", or undo didn't bring the words back`);
+  // Sing's box grows with a long song, then scrolls; the syllables keep two rows and follow the marked one
+  await page.getByRole("radio", { name: "Sing" }).click();
+  const lyricsBox = page.locator(".lyrics textarea");
+  const ownLyrics = await lyricsBox.inputValue();
+  const heights = () => page.evaluate(() => [".words-field", ".syllables"].map((s) => Math.round(document.querySelector(s)!.getBoundingClientRect().height)));
+  const [short_, two] = await heights();
+  await lyricsBox.fill("a line of a long song\n".repeat(4).trim());
+  const [longer, two2] = await heights();
+  if (!(longer > short_) || (await hidden())) errors.push(`[${tag}] the lyrics box didn't grow to hold four lines (${short_} → ${longer} px)`);
+  await lyricsBox.fill("a line of a long song\n".repeat(30).trim());
+  const [longest, two3] = await heights();
+  if (longest > 220 || !(await hidden())) errors.push(`[${tag}] thirty lines of lyrics aren't scrolled in the box (${longest} px)`);
+  if (two !== two2 || two !== two3) errors.push(`[${tag}] the syllables' height moves with the lyrics: ${two}, ${two2}, ${two3} px`);
+  await page.locator(".syl").nth(170).click(); // and takes the focus out of the box, so the key sings
+  await page.locator(".syllables").evaluate((e) => (e.scrollTop = 0));
+  await page.keyboard.press("d");
+  await page.waitForTimeout(300);
+  const inView = () => page.evaluate(() => {
+    const box = document.querySelector(".syllables")!.getBoundingClientRect(), m = document.querySelector(".syl.next")!.getBoundingClientRect();
+    return m.top >= box.top - 1 && m.bottom <= box.bottom + 1;
+  });
+  const marked = await inView();
+  logs.push(`[${tag}] a longer song: the lyrics box ${short_} → ${longer} → ${longest} px, syllables ${two} px, the marked one in view: ${marked}`);
+  if (!marked) errors.push(`[${tag}] the next syllable is scrolled out of sight`);
+  // stopping a tune on the syllable marked for the keys moves no mark, and still brings it back into view
+  await lyricsBox.fill("a line of a long song\n".repeat(31).trim());
+  await page.locator(".act-primary").click();
+  await page.evaluate(async () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    for (let i = 0; i < 1500 && !document.querySelector(".syl")!.classList.contains("now"); i++) await wait(10);
+    await wait(50); // the page has followed it: now scroll away, and stop before the second syllable
+    document.querySelector(".syllables")!.scrollTop = 1000;
+    document.querySelector<HTMLElement>(".act-primary")!.click();
+  });
+  await page.waitForFunction(() => document.querySelector(".syl.next"));
+  await page.waitForTimeout(100);
+  if (!(await inView())) errors.push(`[${tag}] stopping the tune left the next syllable out of sight`);
+  // back to the start from far into the song, with a button that never scrolls away
+  await page.locator(".syl").nth(170).click();
+  await page.getByRole("button", { name: "From the start" }).click();
+  if ((await page.locator(".syl.next").evaluate((e) => e === document.querySelector(".syl"))) !== true || !(await inView())) errors.push(`[${tag}] From the start didn't show the first syllable`);
+  // Spanish's accent menu fills its frame
+  await page.locator(".right-sing").getByRole("button", { name: "Spanish" }).click();
+  const slack = await page.getByRole("combobox", { name: "Accent" }).evaluate((e) => Math.round(e.closest(".menu")!.getBoundingClientRect().width - e.getBoundingClientRect().width));
+  if (slack > 4) errors.push(`[${tag}] Sing's accent menu leaves ${slack} px of its frame dead`);
+  await page.locator(".right-sing").getByRole("button", { name: "English" }).click();
+  await page.locator(".syl").nth(170).click();
+  // and stays in view at another width; and Tab passes all of them in one press
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: size.height });
+  await page.waitForTimeout(300);
+  const turned = await inView();
+  await page.setViewportSize(size);
+  if (!turned) errors.push(`[${tag}] the next syllable is out of sight once the window is narrower`);
+  await page.locator(".syl.next").focus();
+  await page.keyboard.press("ArrowRight");
+  const along = await page.evaluate(() => [...document.querySelectorAll(".syl")].indexOf(document.activeElement!) - [...document.querySelectorAll(".syl")].indexOf(document.querySelector(".syl.next")!));
+  await page.locator(".syl.next").focus();
+  const stops: string[] = [];
+  for (let i = 0; i < 2 && !stops.includes("Sing"); i++) {
+    await page.keyboard.press("Tab");
+    stops.push(await page.evaluate(() => document.activeElement!.textContent!.trim()));
+  }
+  // from wherever the arrows left the focus, not back through the marked one
+  await page.locator(".syl.next").focus();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Tab");
+  if (await page.evaluate(() => document.activeElement!.classList.contains("syl"))) errors.push(`[${tag}] Tab from the first syllable went to another syllable`);
+  await page.locator(".syl.next").focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Tab");
+  if (await page.evaluate(() => document.activeElement!.classList.contains("syl"))) errors.push(`[${tag}] Shift+Tab from the last syllable went to another syllable`);
+  if (along !== 1 || !stops.includes("Sing")) errors.push(`[${tag}] from the marked syllable → moved ${along}, and Tab went to ${stops.join(", ")}, not Sing`);
+  await lyricsBox.fill(ownLyrics);
+  await page.getByRole("radio", { name: "Speak" }).click();
   await page.locator("button.ipa", { hasText: "ʃ" }).first().click();
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${outDir}/${tag}-4-pad.png` });
@@ -134,7 +235,17 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   const shown = await noticeText();
   logs.push(`[${tag}] skipped-symbols notice: ${shown}`);
   if (!/Not said/.test(shown) || !shown.includes("˥") || !shown.includes("˩")) errors.push(`[${tag}] typing IPA with tone letters showed no notice naming them: "${shown}"`);
+  // the notice keeps to its own row (the empty reading above it once pushed it onto the Speak button)
+  const below = await notice.evaluate((e) => e.getBoundingClientRect().bottom - e.parentElement!.getBoundingClientRect().bottom);
+  if (below > 1) errors.push(`[${tag}] the skipped-symbols notice hangs ${below.toFixed(1)} px out of its row, over the buttons`);
   await page.screenshot({ path: `${outDir}/${tag}-4-speak-skipped.png`, fullPage: true });
+  // a long notice scrolls sideways, and the next one starts at its start
+  const odd = (from: number) => Array.from({ length: 150 }, (_, i) => String.fromCodePoint(from + i)).join("");
+  await box_.fill(odd(0x4e00));
+  const scrolled = await notice.evaluate((e) => ((e.scrollLeft = 300), e.scrollLeft));
+  await box_.fill(odd(0x5e00));
+  const nextAt = await notice.evaluate((e) => e.scrollLeft);
+  if (!scrolled || nextAt) errors.push(`[${tag}] the skipped-symbols notice was scrolled ${scrolled} px, and the next one starts ${nextAt} px in`);
   await box_.fill("ˈhɛloʊ");
   if (await noticeText()) errors.push(`[${tag}] the notice stayed for IPA the voice says: ${await noticeText()}`);
   await box_.fill("ɕiɛ˥˩");
@@ -149,7 +260,7 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   await tr(".right-speak").click();
   await page.getByRole("radio", { name: "Sing" }).click();
   await page.waitForTimeout(200);
-  const inSing = await tr(".s-lyrics").getAttribute("aria-pressed");
+  const inSing = await tr(".right-sing").getAttribute("aria-pressed");
   await page.getByRole("radio", { name: "Speak" }).click();
   await page.waitForTimeout(200);
   const speakAgain = { chip: await tr(".right-speak").getAttribute("aria-pressed"), box: await sayBox.inputValue() };
@@ -338,6 +449,39 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   await page.keyboard.up("d");
   logs.push(`[first-key] sing before start: rms ${level.toFixed(4)}`);
   if (!(level > 0.01)) errors.push(`[first-key] the first sung key, pressed before audio started, made no sound (${level})`);
+  await page.close();
+}
+
+// an arrow key moves every encoder, on every page of Sing and Beatbox: on one whose value is
+// rounded (Key, Tempo), an arrow once moved a thousandth of the dial and the rounding put it back
+{
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.on("pageerror", (e) => errors.push(`[arrow-keys] pageerror: ${e.message}`));
+  await page.goto(url, { waitUntil: "networkidle" });
+  const stuck: string[] = [];
+  let turned = 0;
+  for (const mode of ["Sing", "Beatbox"]) {
+    await page.getByRole("radio", { name: mode }).click();
+    const tabs = page.locator(".right .enc-tab");
+    for (let t = 0; t < Math.max(1, await tabs.count()); t++) {
+      if (await tabs.count()) await tabs.nth(t).click();
+      const inputs = page.locator(".right .enc-input");
+      for (let i = 0; i < (await inputs.count()); i++) {
+        const input = inputs.nth(i);
+        const was = await input.inputValue();
+        await input.focus();
+        await page.keyboard.press("ArrowRight");
+        // at the top of its range it can only go down
+        if ((await input.inputValue()) === was) await page.keyboard.press("ArrowLeft");
+        const now = await input.inputValue();
+        turned++;
+        if (now === was) stuck.push(`${mode} ${await input.getAttribute("aria-valuetext")}`);
+      }
+    }
+  }
+  logs.push(`[arrow-keys] ${turned} encoders turned by an arrow key, ${stuck.length} stuck`);
+  if (!turned) errors.push("[arrow-keys] found no encoders to turn");
+  if (stuck.length) errors.push(`[arrow-keys] an arrow key didn't move: ${stuck.join(", ")}`);
   await page.close();
 }
 
@@ -648,6 +792,64 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
   await page.close();
 }
 
+// The listening link overrides the language only on first open. It used to
+// force English every time the user returned from Sing, even after picking TR.
+{
+  const page = await browser.newPage();
+  await page.addInitScript(() => {
+    localStorage.setItem("chimera-sing", JSON.stringify({ lang: "fi", lyrics: "Tässä on minun lauluni." }));
+  });
+  const link = new URL(url);
+  link.searchParams.set("voice", "california");
+  await page.goto(link.href, { waitUntil: "networkidle" });
+  const box = page.getByLabel("Text to speak");
+  const radio = (name: string) => page.getByRole("radio", { name, exact: true });
+  const voice = page.getByRole("combobox", { name: "Voice", exact: true });
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-sing")!));
+  if (saved.lang !== "fi" || saved.lyrics !== "Tässä on minun lauluni.") errors.push("[speech] listening changed the saved song");
+  if (await box.getAttribute("lang") !== "en" || await voice.inputValue() !== "california")
+    errors.push("[speech] the listening link missed California English");
+  // leaving Speak ends the link's English, with no language picked
+  await radio("Sing").click();
+  await radio("Speak").click();
+  if (await box.getAttribute("lang") !== "fi" || await voice.inputValue() !== "default")
+    errors.push("[speech] the listening link kept English after leaving Speak");
+  await page.goto(link.href, { waitUntil: "networkidle" });
+  await box.fill("My bag is in the van.");
+  const speak = page.getByRole("button", { name: "Speak", exact: true });
+  for (const dialect of ["california", "default"]) {
+    await voice.selectOption(dialect);
+    await speak.click();
+    await page.getByRole("button", { name: "Stop", exact: true }).first().waitFor();
+    const ipa = await page.locator(".transcription").textContent();
+    if (!ipa || (ipa.includes("æ̠") && ipa.includes("æ̝")) !== (dialect === "california"))
+      errors.push(`[speech] ${dialect} read bag and van as ${ipa}`);
+    await speak.waitFor();
+  }
+  // an accent on the voice chosen, which Sing keeps
+  const shown = () => voice.locator("option:checked").textContent();
+  const offered = () => voice.locator("option[value=california]").evaluate((o: HTMLOptionElement) => !o.disabled);
+  await voice.selectOption("female1");
+  await voice.selectOption("california");
+  if (await shown() !== "California · Female 1") errors.push(`[speech] California on Female 1 reads ${await shown()}`);
+  // text with Mandarin in it has another reader
+  await box.fill("Say 你好 to them.");
+  if (await voice.inputValue() !== "female1" || await offered()) errors.push("[speech] the Voice menu says California for Mandarin text");
+  await box.fill("My bag is in the van.");
+  if (await voice.inputValue() !== "california") errors.push("[speech] plain English text lost California");
+  await radio("Sing").click();
+  if (await voice.inputValue() !== "female1") errors.push("[speech] picking California changed Sing's voice");
+  await radio("Speak").click();
+  await page.goto(link.href, { waitUntil: "networkidle" });
+  await page.locator(".right-speak").getByRole("button", { name: "Turkish" }).click();
+  if (await voice.inputValue() !== "default" || await offered()) errors.push("[speech] the Voice menu offers California for Turkish");
+  await radio("Sing").click();
+  await radio("Speak").click();
+  if (await box.getAttribute("lang") !== "tr" || await offered())
+    errors.push("[speech] returning to Speak overrode Turkish");
+  await page.close();
+}
+
 /**
  * Play before any audio (upstream issue 89): grabbing the tongue starts the audio and breathes, and
  * the engine keeps the tongue in the mouth. Since 704ed2c took away the start overlay over the face,
@@ -693,10 +895,83 @@ async function grabTongueFirst(page: Page, tag: string) {
   if (!at || at.y < to.y + (from.y - to.y) * 0.67) errors.push(`[${tag}] the tongue left the mouth: dragged from ${JSON.stringify(from)} to ${JSON.stringify(to)}, rests at ${JSON.stringify(at)}`);
 }
 
+// a deploy deletes the old build's files: on a page open across one, 3D blanked the whole page, and
+// the first sound could find no worklet. Through a server of its own, whose files go away.
+{
+  let gone = (_path: string): boolean => false;
+  const site = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      const { pathname, search } = new URL(req.url);
+      if (gone(pathname)) return new Response("not found", { status: 404 });
+      const res = await fetch(new URL(pathname + search, url));
+      const headers = new Headers({ "Content-Type": res.headers.get("Content-Type") ?? "" });
+      // nothing from the browser's cache: WebKit doesn't look there for a worklet, Chromium would
+      headers.set("Cache-Control", "no-store");
+      return new Response(res.body, { status: res.status, headers });
+    },
+  });
+  const open = async (tag: string) => {
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+    page.on("pageerror", (e) => errors.push(`[${tag}] pageerror: ${e.message}`));
+    const fetched = (name: string) => page.waitForEvent("requestfinished", { predicate: (r) => r.url().includes(name), timeout: 15000 }).then(() => true, () => false);
+    const late = Promise.all([fetched("/processor-"), fetched("/AnatomyView3D-")]);
+    await page.goto(`http://127.0.0.1:${site.port}/`, { waitUntil: "load" });
+    await page.getByRole("radio", { name: "Play" }).click();
+    return { page, late };
+  };
+  const appears = (l: Locator) => l.first().waitFor({ timeout: 8000 }).then(() => true, () => false);
+  // a click, not check(): on a page that went blank there is no box left to look at
+  const threeD = (page: Page) => page.getByRole("checkbox", { name: "3D" }).click({ timeout: 5000 });
+  const breathe = async (page: Page) => {
+    await page.getByRole("button", { name: /^Breathe$/ }).click({ timeout: 5000 });
+    return page
+      .waitForFunction(() => {
+        const e = (window as unknown as { __chimeraEngine: { running: boolean; latest: { t?: { outRms: number } } | null } }).__chimeraEngine;
+        return e.running && (e.latest?.t?.outRms ?? 0) > 0.01;
+      }, null, { timeout: 8000 })
+      .then(() => true, () => false);
+  };
+  try {
+    // the deploy comes once the late files are in: both still work
+    const { page, late } = await open("deploy");
+    if ((await late).includes(false)) errors.push("[deploy] the late files weren't fetched after the page opened");
+    gone = (path) => path.startsWith("/assets/");
+    const sound = await breathe(page);
+    if (!sound) errors.push("[deploy] no sound on a page open across a deploy");
+    await threeD(page);
+    const head = await appears(page.locator(".anatomy.three canvas"));
+    if (!head) errors.push("[deploy] no 3D head on a page open across a deploy");
+    logs.push(`[deploy] page open across a deploy: 3D head ${head}, sound ${sound}`);
+    await page.context().close();
+  } catch (e) {
+    errors.push(`[deploy] ${e}`);
+  }
+  try {
+    // the 3D file can't be had at all: its screen says so, the page and its sound stay, and
+    // turning 3D off brings the head back
+    gone = (path) => path.includes("AnatomyView3D");
+    const { page } = await open("no-3d");
+    await threeD(page);
+    const said = await appears(page.getByRole("alert").getByText("Untick 3D"));
+    if (!said) errors.push("[no-3d] nothing says the 3D view could not load");
+    await page.screenshot({ path: `${outDir}/no-3d.png` });
+    if (!(await breathe(page))) errors.push("[no-3d] no sound beside a 3D view that could not load");
+    await threeD(page);
+    if (!(await appears(page.locator(".anatomy canvas")))) errors.push("[no-3d] turning 3D off didn't bring the head back");
+    logs.push(`[no-3d] a 3D view that can't load says so: ${said}`);
+    await page.context().close();
+  } catch (e) {
+    errors.push(`[no-3d] ${e}`);
+  }
+  site.stop(true);
+}
+
 await run({ width: 1440, height: 980 }, "desktop");
 await run({ width: 390, height: 844 }, "mobile");
 await browser.close();
 console.log("console errors:", errors.length ? "\n" + errors.join("\n") : "none");
-console.log(logs.filter((l) => /load|rate|slow|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video/i.test(l)).slice(0, 52).join("\n"));
+console.log(logs.filter((l) => /load|rate|slow|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video|arrow|deploy/i.test(l)).slice(0, 60).join("\n"));
 // a run that collected errors fails, so CI and agents can't read it as a pass
 if (errors.length) process.exit(1);

@@ -175,6 +175,11 @@ opens a new one, update this list and give the experiment's number.
    kept experiment 18's patch under the artifact keep rule (`an_f_does_not_click` passes, +0.3
    to +4.6 dB). The first-word errors stay open; see experiment 18's "Next".
 
+10. **Connected English speech.** [California English, experiment 2](#california-english)
+    improves timing and word recognition. A held vowel can still ring. Before adding
+    damping, compare the first two resonance widths on the same vowel and check that
+    the onset stays clear in *way* and *long*.
+
 ## Experiments
 
 ### 1. A trained singer's jitter, not a clinical one (kept)
@@ -2801,3 +2806,277 @@ closure where the speakers' show a burst's rise only 42 and 59 % of the time (ex
 form E, leaving that context as after a vowel, read about the same on the speakers' judge). Held-out, so
 no change was made for it. It is on the owner's page. The next batch may look at this context: this
 sentence is no longer a clean held-out check of it.
+
+## Between batches: /s z/'s tongue tip 3 mm forward (issue #135, 2026-11-22, kept)
+
+A user driving the engine live through the C ABI reported /s z ts/ heard as /ʃ ʒ tʃ/, with a phone
+recognizer's numbers and their own target values (#135). The speakers' judge agrees: on main 7c0f722 the
+/s z/ centroids sit 0.9–2.5 kHz below the speakers', the largest sibilant costs it has.
+
+- **Cause.** Lead 10: /s/'s narrowest section sits too far behind the lips, so the cavity in front of it
+  is too long and the hiss starts low. The tip target `TtX 6.3` puts it there. The fix shortens that
+  cavity at its source, the place of the constriction, and keeps calibration's area (`TtY` refit with
+  `chimera calibrate consonants`).
+- **The change.** /s z/ `TtX 6.3 → 6.6` (3 mm forward), `TtY` recalibrated (9.15 → 8.8 in the base
+  table). /ts dz/ take /s z/'s targets. Mandarin's apical vowel ɿ (四) is tied to /s/'s tip, so it alone
+  was refit (`calibrate vowels all --missing`, with ɿ dropped from a copy of the table). For the male
+  body the narrowest point jumps between `TtX` 6.50 and 6.55; 6.6 sits clear of that step.
+- **Declined from the issue:** their /s/ values (male centroid about 2 kHz past real men; they bypass
+  calibration; spread lips block rounding before /u/), and their /f v ʒ tʃ/ changes (the /f/ spectrum
+  barely moves; its brightness is lead 15's, not a place error).
+
+| judge (main 7c0f722 → this) | before | after |
+|---|---|---|
+| speakers, training | 0.817 | 0.519 (BETTER, no term broken) |
+| speakers, held-out | 0.852 | 0.510 |
+| centroid /s/ women / men (speakers 7.41 / 5.73 kHz) | 5.38 / 4.71 | 6.61 / 6.05 |
+| centroid /z/ women / men (speakers 7.07 / 5.12 kHz) | 4.61 / 4.24 | 5.79 / 5.55 |
+| centroid /ʃ/ women / men (speakers 4.05 / 3.13 kHz) | 3.43 / 3.53 | 3.44 / 3.54 |
+| Whisper, training | 28.81 % | 28.48 % (NO CLEAR CHANGE) |
+| Whisper, held-out (never decides) | 39.00 % | 37.33 % |
+| singer, training | 0.442 | 0.442 (NO CLEAR CHANGE) |
+| singer, held-out | 0.598 | 0.604 |
+| bench os=2, male | 20.1 % | 20.9 % (noise: a target can't change the per-block cost) |
+
+- **Singer guards**, training songs, unchanged: 0 of 5793 notes off time, 0 dropped gestures, note
+  MCD 8.436 → 8.433 dB, envelope correlation 0.825, pitch error 5.22 cents.
+- **Speakers' group costs, female / male** (main → this). Scored: sibilants 2.252 → 1.041 /
+  0.945 → 0.404; timing 0.414 → 0.383 / 0.266 → 0.237; level 0.758 → 0.754 / 0.265 → 0.294 (the male
+  rise breaks no term). Diagnostics: formants 1.289 → 1.294 / 1.049 → 1.051; spectrum 1.260 → 1.236 /
+  1.541 → 1.521; voice 0.968 → 0.968 / 1.147 → 1.154; intonation 1.250 → 1.243 / 0.833 → 0.821;
+  voicing 0.282 → 0.279 / 0.411 → 0.400.
+
+The owner listened blind on 2026-11-22 (12 clips: isolated sounds, English, Turkish, sung Mandarin and
+Russian): this 5, main 0, can't tell 7. All four English sentences went to this; the other languages and
+the nonsense words were can't tell to a listener who speaks English only.
+
+Still open: lead 10's front-teeth area (4–6 cm² at the teeth for a held /s/, where a 1–3 mm incisor gap
+gives well under 1 cm²) and lead 11's 15–25 dB too much above 10 kHz in every fricative. Before /u/ the
+recognizer still hears /s/ as /ʃ/ in [usu].
+
+## Between batches: the click judge looks at /f/ only, with a spike measure beside the ratio (issue #248, 2026-12-19, judge change)
+
+`an_f_does_not_click` (experiment 19) took the loudest 2 ms peak from 20 ms before a fricative to 10 ms
+into it, over the median 2 ms peak of the fricative's first 30 ms, and failed above 6 dB, on /f/ and /v/.
+A fricative that starts quietly after a vowel puts the vowel's last pulses in that numerator, so the
+ratio also fails a /v/ whose constriction lands on time: on it the speakers read +16.6 dB (women) and
++18.5 (men), 99–100 % of tokens over 6 (lead 38). That kept the /v/ timing and /f/ front-tube changes
+out (the three entries on `hill-f-aspiration`). The owner chose option (a) of #248.
+
+- **The change.** /f/ only: the ratio as before, plus a spike measure, each 2 ms peak (1 ms steps) over
+  the median of the 2 ms peaks 4–12 ms away on both sides, the largest in the same window. Either over
+  6 dB fails. /v/ (`ɑvɑ`) is no longer judged. "Four hours" still judges its opening /f/.
+- **Why not /v/.** A 112 Hz voice puts a pulse every 9 ms, which the spike measure also sees: main's
+  male /v/ reads +6.3, while the click's /v/ read +6.7 / +3.2. Neither measure tells that click from
+  ordinary voicing. A first difference before measuring was worse: the click was a low-frequency
+  [b]-like release, and read only +2.6 to +5.4.
+
+| /f/, male / female | ratio | spike |
+|---|---|---|
+| the click (cede054^), ɑfɑ | **+20.0 / +18.2** | **+18.7 / +15.0** |
+| the click (cede054^), "Four hours" | **+14.7 / +16.8** | **+18.2 / +18.9** |
+| main 8f034ed, ɑfɑ | +2.0 / +4.3 | +3.0 / +2.3 |
+| main 8f034ed, "Four hours" | +1.6 / +0.4 | +3.8 / +1.7 |
+| /f v/ landing 14 ms sooner (probe), ɑfɑ | +2.6 / +5.1 | +2.5 / +3.6 |
+
+The test still fails cede054^, on both measures and all four renders. Nothing in the engine changed;
+the /v/ timing and /f/ geometry changes go through their own A/B.
+
+## California English
+
+### 1. Connected speech with its own source and phrase clock (first checkpoint)
+
+This is an English speech option alongside Original, measured against a fresh build of
+`f462be2`. It leaves songs, IPA input and the other languages on their existing paths.
+The [listening guide](../california.md) has examples and the phonetic sources.
+
+**What we heard.** In *I put the blue bag in the back of the van*, the three short A vowels
+sounded nearly alike. In *Do you still want to go?* the weak words sounded laboured.
+Early tests also gave every comma the same sharp lift, even in *Okay, so, I was just
+thinking*. We compared everyday readings with West Coast speech, then checked the
+movement of specific articulators against the sound. All examples come from the physical
+model.
+
+In the male reading of *bag*, *back*, *van*, F1 was 601, 591, 607 Hz on Original
+and 718, 714, 616 Hz on California. The lower F1 in *van* relative to the other
+two is consistent with the raised vowel before a nasal. The female reading moved
+from 669, 649, 652 Hz to 806, 828, 709 Hz. These are estimates from the dry renders
+of one sentence. We used Praat's Burg analysis every 5 ms with 5 kHz and 5.5 kHz
+ceilings respectively, taking the median of 13 samples across the middle 36% of
+each planned vowel.
+
+**What changed.** The English pass preserves word spans while sharing consonant releases
+and reducing weak syllables. Before a nasal, TRAP now starts a little higher. Elsewhere it
+moves down and back. GOOSE starts forward except before a dark L or R. Only one part of a
+diphthong gets the accent. A proposal can turn up late, a yes/no question earlier and
+further. Plain statements can settle. The source varies pressure, progressive fold contact
+and aspiration. Strong continuous creak broke up vowels. Changing the pulse shape while
+the folds were closing could make a click. The score can now ask for a little irregularity
+at a phrase edge, and a new pulse shape starts at the next opening.
+
+Two cases stood out while alternating the original and new readings.
+
+- In *we've been*, the lower lip stayed against the upper teeth instead of meeting the
+  upper lip. Moving the release by 0–30 ms alone still left a gap. Releasing 28 ms early
+  **and** untucking the lip during the stop gave about 27 ms of closure across 56 links.
+- *Cable* could sound like *table*. The tongue body moved too far forward during the
+  seal. A stronger target at x = 2.04 before front vowels, released 14 ms early, separated
+  the bursts. After a front vowel that target made the release in
+  *she called* too bright. A smaller correction (x = 2.17) separated *I caught* from
+  *I taught* in both adult bodies.
+
+**Comparison.** For the two fixed English judges we built a temporary copy of the CLI
+with one substitution in `render::say`. It calls `say_california(g, text, body_name)` in
+place of `say_phrases(&g.to_phrases(text), body_name, true)` because the judges request
+the default reading. We used the regular CLI for CSD. The judges, sentences,
+reference data and thresholds were unchanged. Only the training verdicts guided tuning.
+
+| Measure | Original | California |
+| --- | ---: | ---: |
+| TSP training | 0.520 | 0.080 |
+| TSP held out | 0.510 | 0.124 |
+| Whisper small.en training | 26.82% | 28.48% |
+| Whisper small.en held out | 36.67% | 28.00% |
+| CSD training | 0.442 | 0.442 |
+| CSD held out | 0.604 | 0.604 |
+
+Training group costs in the speech comparison, lower is better.
+
+| Group | Female | Male |
+| --- | ---: | ---: |
+| Level | 0.75 → 0.15 | 0.30 → 0.12 |
+| Sibilants | 1.04 → 0.02 | 0.41 → 0.09 |
+| Timing | 0.40 → 0.02 | 0.23 → 0.08 |
+| Spectrum, diagnostic | 1.23 → 1.01 | 1.52 → 1.08 |
+| Formants, diagnostic | 1.28 → 0.24 | 1.05 → 0.42 |
+| Voice, diagnostic | 0.97 → 0.31 | 1.16 → 0.23 |
+| Voicing, diagnostic | 0.27 → 0.15 | 0.39 → 0.34 |
+| Intonation, diagnostic | 1.24 → 0.40 | 0.81 → 0.01 |
+
+**Verdict.** TSP improved on all three scored groups in both bodies. The score measures
+agreement with the centre of a distribution. Individual speakers vary. The score cannot
+tell us how human the voice sounds. Whisper small.en gave NO CLEAR CHANGE across 80 readings. Its
+training error rate rose 1.66 percentage points, inside the three-point tolerance. The
+held-out rate fell by 8.67 points. In a separate check on 150 readings
+used during development, Whisper large-v3-turbo made 29 word edits against 1,266 reference
+words, down from 76. That includes spellings like *wanna* for *want to* and *10* for *ten*.
+This was a listening aid. There was no blind listener study.
+
+The CSD report matched byte for byte across all 50 songs and 7,220 notes. All singer
+guards passed. After a warmup, seven alternating runs of the male speech benchmark
+gave medians of 20.1% → 20.1% of a core at 2× and 8.8% → 8.9% at 1×. This benchmark
+uses the same score in both builds.
+
+On a separate California reading of the *after work* and *blue bag* lines at 48 kHz
+and 2× oversampling, the native male, female and child voices used 20.7%, 19.6% and
+18.3% of a core. Across 22,122 blocks of 128 samples none took longer than its 2.67 ms
+budget on the test Mac. Device and browser loads can differ.
+
+The original golden data matched. A dictionary sweep of 588,244 speech plans at rates
+from 0.55× to 2.5× found no invalid gesture intervals.
+
+### 2. Keep the vowel clear through the consonants (kept)
+
+**Why continue?** The first checkpoint got the timing closer, yet a listener could
+lose a word at a fast join. Long vowels still had a steady ring. A raised pitch
+could sound like extra effort, most of all on the shorter adult folds. We listened
+to the same lines at the same starting pitch and traced the pressure, tongue,
+lip and fold motion at the problem syllable. Three examples from the intervening
+experiments illustrate why we kept the physical changes.
+
+- **Nasal carryover.** Time the soft palate to the oral seal. Making every opening
+  smaller lost the M in *Monday*. Over 66 nasal-heavy readings, the nose's share
+  of squared flow derivative at the two outlets fell from 2.40% to 0.77% during
+  vowels while staying near 93% during nasal consonants. This is an internal
+  measurement of the model during development.
+- **Pressure and contact.** Let the walls behind a stop yield to pressure. A larger
+  fold excursion has a steeper return, with less excursion on short cycles. This
+  makes the pulses less alike without adding another sound. Pushing it further
+  made quiet vowels rough. Over 43 female readings the level change with pitch
+  fell from 0.52 to 0.29 dB per semitone while median F0 changed from 199.1 to
+  198.4 Hz. That comparison isolates a late change to the source.
+- **L into a lip closure.** The path around the tongue extended through the lip seal
+  in *we'll be*. Stopping the channel at the teeth muffled *clear* by about 4 dB.
+  Instead, limit it in front of the teeth to the available lip opening. A check
+  of 55 lines at five rates on three bodies retained at least 12 ms of L and
+  8 ms of closure. This geometry correction is shared with Original and Sing.
+
+Fast gestures also exposed an unstable tongue on low-rate devices. In 21 fast
+readings at 8 kHz, keeping the control step at or below 2 ms reduced the largest
+absolute oral pressure from 2,845 to 15 cm H₂O. The 84 files at 32, 44.1, 48
+and 96 kHz were byte-identical across this particular change.
+
+**Final comparison.** We integrated on `ee2eb02`. A fresh upstream build
+reproduced the baseline TSP scores to three decimals and all 80 WAVs for
+the transcription check byte for byte. In that revision the expression
+replaced in the temporary judge CLI is
+`say_phrases(&g.to_phrases(text), body_name, true, Lang::En)`. The substitution
+is still `say_california(g, text, body_name)`. No judge or reference changed.
+Use the stock CLI for the listening examples and the song comparison.
+
+| Measure, lower is better | Original (`f462be2`) | First checkpoint | Final California |
+| --- | ---: | ---: | ---: |
+| TSP training | 0.520 | 0.080 | 0.053 |
+| TSP held out | 0.510 | 0.124 | 0.105 |
+| Whisper small.en training | 26.82% | 28.48% | 15.23% |
+| Whisper small.en held out | 36.67% | 28.00% | 18.00% |
+| CSD training | 0.442 | 0.442 | 0.442 |
+| CSD held out | 0.604 | 0.604 | 0.604 |
+
+| Final TSP training costs | Female | Male |
+| --- | ---: | ---: |
+| Level | 0.03 | 0.11 |
+| Sibilants | 0.07 | 0.03 |
+| Timing | 0.03 | 0.04 |
+| Spectrum, diagnostic | 1.04 | 0.96 |
+| Formants, diagnostic | 0.14 | 0.07 |
+| Voice, diagnostic | 0.13 | 0.16 |
+| Voicing, diagnostic | 0.35 | 0.39 |
+| Intonation, diagnostic | 0.00 | 0.00 |
+
+**Verdict.** TSP judged the final reading BETTER than the first checkpoint
+(−0.027 training, 1,374 reference recordings). Whisper small.en judged it BETTER
+than Original. Edits fell from 81 to 46 in 302 training words and from 110 to
+54 in 300 held-out words. These are repeated checks on a fixed split. The
+female voicing diagnostic got worse even as intelligibility improved. A low
+score on timing, levels and sibilants cannot establish a natural voice or a
+regional identity.
+
+The singer passed the guards on 50 songs and 7,220 notes. Nine per-song reports
+changed after the L correction. A separate check used four new short melodies
+on both builds, two for each adult body. *We'll be home* and *waves roll back*
+exercise the lip seal. The other two pairs matched byte for byte. On ten spoken
+lines, eight Original renders matched upstream byte for byte. The two exceptions
+were *The train leaves…* and *We got coffee at the little place…*.
+
+**On landing (2026-12-27).** The default voice changes only by the owner's ear, so the
+L-into-lip-closure correction and the shorter control step now apply only while a
+California line is spoken. CHIMERA's own voice and Sing render byte for byte as on
+`main` (24 spoken and 14 sung renders at 16, 24 and 48 kHz with each rate's oversampling;
+the voice goldens unchanged). The two
+fixes for every voice wait for a listening test.
+
+**Review order.** `990f9ac` (engine and wire layout), `b747b3b` (reader and
+162 California regressions), `63daa38` (CLI, WebAssembly and plugin),
+`a181354` (studio); `07787ba`, `b844614`, `d371027`, `a71ead8` on the contributor's fork.
+
+**Next.** Run an unlabelled listening test with Californians and other US speakers.
+Ask for a transcription and where the speaker might be from before mentioning
+the target. Test longer turns for a persistent vowel ring. Extra wall damping
+cost definition on /w/ and /l/. A fast lip change still needs work in *coffee
+beans*. Advancing the tongue for the K in *keep* gave the right burst frequency
+but made the burst too weak. Check its level against *peep* as well.
+
+## Between batches: /l/'s side passage stops at closed lips, for every voice (#255, #283, 2026-12-28, kept by ear)
+
+The two fixes above that California English kept to itself (*On landing*) now apply to every voice.
+The owner compared CHIMERA's own voice with and without them in Speak (*Please help me find the
+apple*, *Let me tell you a little story*, *She sells sea shells*) and kept the fix.
+
+- **L into a lip closure.** In front of the teeth, the opening beside the tongue is at most the
+  opening between the lips, so no air passes a closed /p b m/ after an /l/.
+- **The control step** is 32 frames below 32 kHz and 16 below 16 kHz, not 64: at most 2 ms at any
+  supported rate. The step no longer changes in the middle of a voice, so the bookkeeping that
+  returned it to a 64-frame grid after a California line is gone. At 32 kHz and up nothing changes.
+
+Singing moves too wherever an /l/ meets closed lips. The listening clips were speech only.

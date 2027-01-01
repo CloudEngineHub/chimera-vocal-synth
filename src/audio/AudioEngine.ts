@@ -100,6 +100,21 @@ export class AudioEngine {
     return !!this.ctx && this.ctx.state === "running";
   }
 
+  /** Where the worklet's code is loaded from: its file, or the copy `keepWorklet` made. */
+  private workletSrc: string = workletUrl;
+
+  /**
+   * Keep a copy of the worklet's file for this page: a deploy deletes the file. The browser's cache
+   * isn't enough, as WebKit asks the server again. Production builds only (in dev it has imports).
+   */
+  async keepWorklet(): Promise<void> {
+    const res = await fetch(workletUrl);
+    // a page sent in its place (a login wall) would be kept, and every start would fail on it
+    if (!res.ok || !/javascript/.test(res.headers.get("Content-Type") ?? "")) throw new Error(`${workletUrl}: ${res.status}`);
+    // not a blob: URL: WebKit's page froze in addModule on one, about every other time
+    this.workletSrc = `data:text/javascript;charset=utf-8,${encodeURIComponent(await res.text())}`;
+  }
+
   async start(): Promise<void> {
     if (this.ctx) {
       await this.ctx.resume();
@@ -120,7 +135,7 @@ export class AudioEngine {
     const resumed = ctx.resume().catch(() => {});
     let node: AudioWorkletNode;
     try {
-      await ctx.audioWorklet.addModule(workletUrl);
+      await ctx.audioWorklet.addModule(this.workletSrc);
       // the worklet instantiates the engine from the module compiled at startup (main.tsx)
       node = new AudioWorkletNode(ctx, "chimera", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { module: chimeraModule() } });
     } catch (e) {
@@ -392,7 +407,7 @@ export class AudioEngine {
   }
 
   /** The text to say changed: Rust plans its lines. */
-  pluginSpeech(edit: { text?: string; ipa?: boolean; rate?: number }): void {
+  pluginSpeech(edit: { text?: string; ipa?: boolean; california?: boolean; rate?: number }): void {
     ipc({ type: "speech", ...edit });
   }
 
@@ -432,6 +447,10 @@ export class AudioEngine {
   /** End the sung note (open-ended gestures) with this tag. */
   release(tag: number): void {
     this.send({ type: "release", tag });
+  }
+
+  setSungVibrato(cents: number): void {
+    this.send({ type: "sungVibrato", cents });
   }
 
   /** Gestures planned on the main thread, times relative to arrival + lead (live playing). */

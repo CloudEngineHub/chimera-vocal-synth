@@ -3,10 +3,10 @@
 
 use chimera::anatomy::human::BodyMix;
 use chimera::engine::default_f0;
-use chimera::phonetics::english::{EnglishG2P, Phrase};
+use chimera::phonetics::english::EnglishG2P;
 use chimera::phonetics::ipa::tokenize_ipa;
 use chimera::phonetics::planner::{PhraseInput, PlanOptions, plan_phrases};
-use chimera::phonetics::{Intonation, Plan};
+use chimera::phonetics::{Intonation, Phrase, Plan, california};
 use serde::{Deserialize, Serialize};
 
 /// The text to say and how, as a project saves it.
@@ -16,6 +16,8 @@ pub struct SpeechSettings {
     pub text: String,
     /// the text is IPA
     pub ipa: bool,
+    /// English speech only. Older projects keep their original pronunciation.
+    pub california: bool,
     pub rate: f64,
     /// where the lines restart when the transport starts
     pub start_line: usize,
@@ -23,7 +25,7 @@ pub struct SpeechSettings {
 
 impl Default for SpeechSettings {
     fn default() -> Self {
-        SpeechSettings { text: "Hello. Can you hear me?".to_string(), ipa: false, rate: 1.0, start_line: 0 }
+        SpeechSettings { text: "Hello. Can you hear me?".to_string(), ipa: false, california: false, rate: 1.0, start_line: 0 }
     }
 }
 
@@ -40,9 +42,9 @@ fn ipa_phrases(text: &str) -> Vec<Phrase> {
     text.split(['|', '.', '?', '!']).map(str::trim).filter(|p| !p.is_empty()).map(|p| Phrase { segments: tokenize_ipa(p), intonation: Intonation::Statement, pause: 0.3, words: Vec::new() }).collect()
 }
 
-fn plan(text: &str, phrases: Vec<Phrase>, body: BodyMix, rate: f64) -> SpokenLine {
+fn plan(text: &str, phrases: Vec<Phrase>, body: BodyMix, rate: f64, english_speech: bool) -> SpokenLine {
     let input: Vec<PhraseInput> = phrases.iter().map(|p| PhraseInput { segments: p.segments.clone(), intonation: Some(p.intonation), pause: Some(p.pause) }).collect();
-    let plan = plan_phrases(&input, &PlanOptions { body, t0: 0.0, rate: Some(rate), f0: Some(default_f0(body)), ..Default::default() });
+    let plan = plan_phrases(&input, &PlanOptions { body, t0: 0.0, rate: Some(rate), f0: Some(default_f0(body)), english_speech, ..Default::default() });
     SpokenLine { text: text.to_string(), phrases, plan }
 }
 
@@ -50,9 +52,17 @@ fn plan(text: &str, phrases: Vec<Phrase>, body: BodyMix, rate: f64) -> SpokenLin
 pub fn plan_lines(s: &SpeechSettings, body: BodyMix, g2p: &EnglishG2P) -> Vec<SpokenLine> {
     let mut lines = Vec::new();
     for line in s.text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if s.california && !s.ipa {
+            let opts = PlanOptions { body, rate: Some(s.rate), f0: Some(default_f0(body)), ..Default::default() };
+            let (phrases, plan) = california::read(g2p, line, &opts);
+            if !phrases.is_empty() {
+                lines.push(SpokenLine { text: line.to_string(), phrases, plan });
+            }
+            continue;
+        }
         let phrases = if s.ipa { ipa_phrases(line) } else { g2p.to_phrases(line) };
         if !phrases.is_empty() {
-            lines.push(plan(line, phrases, body, s.rate));
+            lines.push(plan(line, phrases, body, s.rate, true));
         }
     }
     lines
@@ -60,5 +70,5 @@ pub fn plan_lines(s: &SpeechSettings, body: BodyMix, g2p: &EnglishG2P) -> Vec<Sp
 
 /// One sound from the consonant chart, in flat intonation, as on the website.
 pub fn plan_pad(ipa: &str, body: BodyMix, rate: f64) -> SpokenLine {
-    plan(ipa, vec![Phrase { segments: tokenize_ipa(ipa), intonation: Intonation::Flat, pause: 0.25, words: Vec::new() }], body, rate)
+    plan(ipa, vec![Phrase { segments: tokenize_ipa(ipa), intonation: Intonation::Flat, pause: 0.25, words: Vec::new() }], body, rate, false)
 }

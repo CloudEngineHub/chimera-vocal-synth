@@ -52,15 +52,22 @@ are multiplied at the edges. WebView2 comes with Windows 10 and 11. It keeps its
 executable unless told otherwise, which a host in Program Files can't write to, so it's told
 `%LOCALAPPDATA%\CHIMERA\WebView2`. Unlike WKWebView it doesn't follow its parent's size, so `tick`
 sets its bounds when the window changes. It scales the page by the monitor's DPI, and a host may pick
-another scale for the editor (100 % on a 150 % monitor), so the zoom also undoes the difference. wry serves the custom protocol as `http://chimera.localhost/`
+another scale for the editor (100 % on a 150 % monitor), so the zoom also undoes the difference. WebView2 puts the zoom back to 1 when a page loads (or reloads), so
+the page's request for the whole state marks it unset, and its next poll sets it again. wry serves the custom protocol as `http://chimera.localhost/`
 there, which the navigation handler allows. The screen that the window has to fit is the pointer's,
-because the host asks the size before there's a window.
+because the host asks the size before there's a window. wry never unregisters its window class, whose
+procedure is in the plugin's DLL, so opening the editor keeps the DLL loaded until the host exits: a host
+that unloads it between projects would crash at the next window (`tests/windows_reload.rs`).
+
+- **Known limit:** ACE Studio 2.1.9 crashed in `Qt6Core.dll`, with CHIMERA on another thread's stack,
+  about once in 8 fresh starts that opened a saved project with CHIMERA in it (#149). The cause isn't
+  known yet; reopening a project, or opening one after another, hasn't crashed.
 
 ## Linux
 
 The editor is the page in the user's web browser. Opening the plugin's window in the DAW starts a
 small server on 127.0.0.1 and opens its address with `xdg-open`, and closing the window stops it; the
-page then says it has no answer. The DAW's own window for the plugin stays small and empty. That's
+page then says it has no answer. The DAW's own window for the plugin stays small. That's
 `src/browser.rs`, and `src/http.rs`, which `examples/ui_harness.rs` serves the page with too.
 
 A webview inside the DAW's window would be WebKitGTK, which needs GTK running on its thread. The host's
@@ -70,6 +77,12 @@ process could embed WebKitGTK in the DAW's window by its X11 window ID, showing 
 at the cost of a second executable to ship, WebKitGTK for users to install, and X11 only. A browser
 needs none of that, and works on Wayland.
 
+- **Bitwig** (6.1.7, at least) destroys the editor after 1 s if its parent gets no child window, so
+  the editor maps a blank X11 child there, through x11rb: an X error is then the plugin's to log,
+  where Xlib's default handler would exit the DAW. The host's window is X11 either way (XWayland on a
+  Wayland desktop; nih-plug offers no other on Linux). The child's connection is its own, to
+  `$DISPLAY` with `$XAUTHORITY`, as nih-plug's other editors open theirs: a host on another display
+  is assumed away, and with no X display there's no child and Bitwig closes the editor. [#158](https://github.com/jamesondh/chimera-vocal-synth/issues/158)
 - **Who can reach it:** the page's own files are public (they're the open-source site), but anything
   about the plugin needs the random token in the page's address, which the page keeps and sends as a
   header: a cookie would go to every service on 127.0.0.1, whatever its port. A request must also name
@@ -83,9 +96,14 @@ needs none of that, and works on Wayland.
   out, and after 3 s without an answer it says so and polls once a second until there is one. That also
   covers a host whose main thread is busy, on the other systems. The first request has no timeout, as
   nothing would try it again.
-- **Tested:** the token check by unit tests. In REAPER for Linux here, by hand: the plugin opened its
-  page, a click on Beatbox reached it, and closing the window stopped the server and the page said so.
-  The host test on CI renders on Linux, and doesn't drive the browser.
+- **Tested:** the token check by unit tests, and under Xvfb on CI, the X11 child: mapped, gone
+  with the editor, and a parent already gone an error rather than an exit. In REAPER for Linux here,
+  by hand: the plugin opened its page, a click on Beatbox reached it, and closing the window stopped
+  the server and the page said so.
+  In Bitwig 6.1.7 (demo, under Xvfb), CLAP and VST3: the server answered for 15 s with the child
+  and stopped at 1 s without it; closing and opening the window again worked. REAPER keeps an editor
+  with no child, so it never showed this. The host test on CI renders on Linux, and doesn't drive the
+  browser.
 
 ## Threads
 
@@ -130,6 +148,13 @@ keeps one mask for each and tells the `Singer` only about the first press and th
 `src/ui/midi.ts` does across keyboards. A repeated note-on from the same owner is still a new note, so
 overlapping notes in a piano roll keep the lyrics in step.
 
+In a host's plugin window on macOS the computer keyboard is the host's: the page's
+letters play no notes (`Keys.tsx`) and the page doesn't hold them back, so Ableton Live's computer
+MIDI keyboard isn't joined by a second note an octave off. Z and X still move the on-screen keys.
+Whether a keystroke then reaches the host is up to WKWebView and the host. Windows' WebView2 hands
+the host no keys, so there the page keeps its letters, as does Linux's editor, a page in the user's
+browser (`src/ui/hostKeys.ts`).
+
 ## Real-time safety
 
 `plan_note_on` allocates today (strings per phoneme, a `Vec` per list). The live path becomes
@@ -163,6 +188,34 @@ change the sound either, so whether the window is open makes no difference; a te
   (`initialize`) gets a fresh voice and an exact match. Clearing every DSP state in place, without
   allocating, is a larger engine change, deferred until someone hears a difference.
 
+## Sleeping when idle
+
+The airway simulation costs as much when the voice is silent as when it sings (about 21 % of a core
+at 48 kHz on an M1 Pro), and a host that renders its instruments on one thread adds that up for
+every instance. So the plugin turns on the engine's sleep (`Engine::set_sleep`; off by default, so
+the CLI, the tests and the website run every sample). With nothing scheduled or held, no beat, no
+creature, the pitch within 5 cents of its target, and the output under −100 dBFS for 0.5 s, the
+engine outputs silence; its clock and the voice's control step run on (the pitch display keeps
+scrolling).
+
+- **Waking.** Anything new wakes it on the sample it arrives (the host splits its blocks at events):
+  a note, a spoken line, a beat or the host's transport to follow. The voice continues from the
+  state it fell asleep in, which is silent and at rest.
+- **Automation in a pause.** A changed posture, pitch, bend or body keeps it awake for 0.8 s (longer
+  than the slowest glide), and it doesn't fall asleep before the pitch has glided to its target, so
+  a value set in a pause is reached by the next note. A value sent again unchanged (a host that
+  sends every parameter every block) doesn't keep it awake.
+- **Determinism.** Falling asleep is decided on the 128-sample grid of the engine's own sample
+  count, so the output still doesn't depend on the host's block size. The folds' cycle, vibrato,
+  drift and pitch glide run on while asleep (they cost next to nothing); only the airway and its
+  noise generators stand still. So a woken voice matches one that ran on to the ear (level within
+  5 % per 100 ms window, the same pitch and vibrato phase), not to the bit. A DAW's offline bounce
+  sleeps as real time does.
+
+Tests: `crates/chimera/tests/sleep.rs` (the engine) and the sleeping tests in
+`crates/chimera-plugin/tests/core.rs` (a note after a pause, a Play note with vibrato after a pause,
+a beat following the host with 64- and 128-sample blocks).
+
 ## Lyrics and the transport
 
 Each note sings the next syllable, so the cursor has to line up with the song:
@@ -181,22 +234,134 @@ the old syllable.
 
 ## MIDI
 
-Supported: notes, velocity (breath), pitch bend (±2 semitones), and all-notes-off / all-sound-off.
-Other controllers are ignored for now. Through clap-wrapper's VST3 layer a controller keeps only its
-last value per block, so bend moves in block-sized steps there; note timing isn't affected.
+Supported: notes, velocity (breath), pitch bend, channel and poly pressure, CC 74 (slide), RPN 0
+(pitch bend range), and all-notes-off / all-sound-off. Other controllers are ignored. Expression
+follows the note sounding; after it ends, its channel's expression still moves the release.
+
+- **Pressure** raises the breath, up to 75% above the Breath dial at full pressure, never past the
+  dial's top. Poly pressure counts only on the sounding key.
+- **MPE** (host parameter, default on), lower zone only. Channel 1 is the master channel: its bend
+  is the wheel, ± Bend Range semitones by default (host parameter, 0–24, default 2). Channels 2–16 are note channels: a note follows its own
+  channel's bend, ±48 semitones by default, and its slide moves the brightness up or down from the
+  dial, counted from where the finger landed. With MPE off, a bend on any channel is the wheel, at
+  that channel's range (the Bend Range parameter by default), and slide does nothing. Ableton Live sends MPE only with
+  "Enable MPE Mode" on in the device's context menu.
+- **Bend range** is set per channel with RPN 0: CC 101 and 100 at 0, then CC 6 the semitones each
+  way (0–127) and CC 38 the cents (0–99). CC 6 clears the cents and replaces the default, so the
+  Bend Range parameter no longer moves that range; cents sent alone add to the default. In
+  MPE, RPN 0 on any note channel sets one range for all of them, and on channel 1 the wheel's. The
+  ranges set with MPE on and with MPE off are kept apart, so switching MPE goes back to the ranges
+  last set in that mode (channel 1's wheel range is the same in both). Which mode an RPN 0 counts
+  for is read when it arrives, and the MPE switch, like every host parameter here, changes only at
+  a block's start: don't switch MPE while a controller is sending RPN 0. The ranges stay set through
+  a transport reset, but not when the host re-activates the plugin (a new sample rate, or a block
+  size beyond the one it activated with) or loads a preset or project: send them again then. An NRPN (CC 99, 98), the null RPN (CC 101 and
+  100 at 127) or Reset All Controllers (CC 121) stops data entry changing it.
+
+Pressure and brightness (the Breath and Bright dials included) glide to a new value with a 12 ms
+time constant, so a controller's steps aren't heard. Glide never slows a pitch bend: bends move with
+a 30 ms time constant in Sing and Play (and in Speak and Beatbox while a plan holds the pitch, else
+with the voice's 60 ms default). Key-to-key pitch moves follow the Glide parameter (default
+30 ms, range 5–600 ms) per mode:
+
+- **Sing:** note-to-note pitch moves — legato (a new pitch while a key is held), held melismas and
+  key-release fallbacks — glide with Glide, floored at 30 ms (and at least 60 ms during unscored
+  gaps while gliding). Detached notes (including a dash `-` pressed with no key held), same-pitch
+  reattacks during a detached attack and pitch bends stay at the fixed 30 ms time constant
+  regardless of Glide (bends do not follow Glide in Sing, scored or unscored).
+- **Play:** note changes glide across the full 5–600 ms range; pitch bends don't, so a slow Glide
+  doesn't make the wheel sluggish. With MPE, a new key's channel brings its own bend, and the change
+  from the old note's bend to the new one's also moves at 30 ms while the key glides: under a slow
+  Glide, a legato move from a bent note dips by the old bend before gliding on (a few cents for
+  vibrato, an octave for a note bent an octave). Folding that change into the glide was tried and
+  dropped: through VST3 a note-on arrives before its channel's bend reset, so a reused channel's
+  stale bend was folded in too.
+- **Speak and Beatbox:** Glide has no effect (scored pitch contours and hums stay at their fixed
+  30 ms time constant).
+
+Through clap-wrapper's VST3 layer a controller keeps only its last value per block, so controllers
+move in block-sized steps there (the glides cover them), and a controller sent with a note arrives
+after it, by up to a block. So a slide in the 50 ms after its note starts counts as where the finger
+landed, in every format. A bend left on a channel by its last note can sound for up to a block at
+the next note's start. Note timing isn't affected. For the same reason RPN 0 needs its controllers a
+block apart in VST3: within one block only each controller's last value arrives, so a whole RPN 0 message in
+one block, ending with the null RPN, is unreliable: what is left of it depends on what was
+selected before. Controllers
+at the same sample also arrive in the host's parameter-queue order, so CC 6 can come before its
+selectors: send them at different times, or a block apart. CLAP and AU receive them in order.
+
+Not handled: the same pitch held on two channels is one key (the first note-off ends it), RPN 6 (the
+MPE configuration message), data increment and decrement (CC 96, 97), the upper zone, CLAP note
+expressions.
 
 ## State
 
-Host parameters (automatable): output gain, vibrato depth and rate, breath, pressed, bright,
-breathy, rough, fry, glide, ring, restart lyrics. IDs are permanent once released.
+Host parameters (automatable; IDs are permanent once released):
 
-Everything else is one `#[persist]` JSON field, `Settings`: lyrics, body, mode, posture (the
-articulators changed from neutral, and `tip_free`), voiced, the Play-mode pitch, the start syllable,
-and a version number. nih-plug restores it before `initialize`, which rebuilds `Core` from it, clears
-`Pending` and bumps the state revision. The cursor, held notes and Play's Breathe hold aren't
-saved.
+- **Voice & host:** `gain` (output gain, −30..12 dB), `vibrato` (0..120 ct), `vibrato_rate`
+  (3.5..7.5 Hz), `breath` (2..22 cmH2O), `pressed`, `bright`, `breathy`, `rough`, `fry` (0..100 %),
+  `glide` (5..600 ms), `bend_range` (the wheel's range each way, 0..24 st in whole steps, default 2,
+  until a controller sets it with RPN 0; a project saved before it loads at 2), `ring` (epilarynx narrowing, 0..100 %: Sing's Ring and Play's Twang),
+  `restart` (Restart Lyrics On Play), `mpe` (MPE).
+- **Play-mode mouth, tongue and throat (Settings v2, full engine/2D-handle ranges):**
+  `rounding` (`1 − lipWidth`, 0..100 %, default 50 %), `lips_open` (`lipAp`, −0.4..2.4 cm, default 0.7),
+  `lip_protrude` (`lipProt`, −0.2..1.5 cm, default 0.2), `jaw` (−0.1..2.6 cm, default 0.6),
+  `tongue_x` (`tbX`, 1.0..4.8 cm, default 2.9), `tongue_y` (`tbY`, 4.8..9.2 cm, default 6.85),
+  `tongue_tip_x` (`ttX`, 3.5..8.0 cm, default 6.24), `tongue_tip_y` (`ttY`, 5.0..10.8 cm, default 6.81),
+  `tongue_root` (`root`, −1.0..1.0 cm, default 0.0), `tip_curl` (`ttCurl`, 0..100 %, default 0 %),
+  `labiodental` (0..100 %, default 0 %), `lateral` (0..100 %, default 0 %),
+  `soft_palate` (`velum`, −0.25..1.4 cm2, default −0.15; the encoder shows `"Shut"` at or below 0,
+  the face readout shows `"Shut"` at or below 0.02 cm², the 2D handle drags 0..1.4 cm², and DAW text
+  shows `"-0.15 cm2"` while also parsing `"Shut"` back to −0.15), `larynx` (−1.6..1.6 cm, default
+  0.0), `false_folds` (`ventricular`, 0..100 %, default 0 %). Play's encoders and host automation
+  share these full `ARTIC_SPECS` ranges (matching the 2D handles, except Soft Palate's 2D handle
+  which stops at 0) so every place of articulation (including alveolar `/s/`, postalveolar `/ʃ/`,
+  dental `/θ/`, labiodental `/f/`, velar `/x/` and lateral `/ɬ/` fricatives) is reachable without
+  jumps. Parameter automation is read once per host block (`SAMPLE_ACCURATE_AUTOMATION = false`,
+  matching the existing parameters: enabling nih-plug's flag double-offsets mid-block CLAP transport
+  positions in Beatbox).
 
-Body isn't a host parameter: changing it rebuilds the airway and ends the sung notes.
+**Tongue tip auto-pin.** `tip_free` starts `true` so the default sound is unchanged and the tongue
+tip follows `rest_tip(jaw, tbX, tbY)` as the vowel map or tongue body moves. Automating or moving
+either `tongue_tip_x` or `tongue_tip_y` to a new value (from a DAW lane or Play's 2D tip handle)
+pins the tip (`tip_free = false`) so tip automation lanes are never inert; dragging the vowel map or
+double-clicking the tip handle in Play frees it again (`tip_free = true`). One lock-free
+`Arc<AtomicBool>` (`Shared.tip_pinned`) is shared between `PersistedSettings`, the tip parameters'
+callbacks (safe on the audio thread), `Bridge`, `/poll` and `Core`, so rendering, state saving and
+the editor always observe the same ordered state, and `PersistentField::set` restores the saved flag
+after nih-plug restores `state.params`. Known limit: nih-plug's `FloatParam` suppresses `value_changed`
+callbacks when a host sends a bit-identical value to the parameter's current value, so a flat tip
+lane sitting at its exact unchanged default does not pin until it moves.
+
+**Outside Play.** Sing and Speak keep a neutral base posture (`NEUTRAL`, `tip_free = true`) and
+Beatbox keeps `beat_ready(body)`, snapped immediately on mode transitions so the first note or hit
+in the same block never bleeds Play's posture. `ring` (`epilarynx`) stays active in every mode
+because Sing exposes it as Ring and no gesture targets it. In the plugin, the 2D anatomy face is
+read-only in Sing, Speak and Beatbox (drag handles hidden, pointer edits disabled) so drags cannot
+silently rewrite Play's parameters or record DAW automation lanes.
+
+**Migration.** `Settings` is version 2. In `Plugin::filter_state`, a v1 state (or one missing
+`version`) migrates valid finite entries in `Settings.artic` into the 15 new host parameters
+(ignoring malformed entries such as `null` without discarding sibling settings, with
+`rounding = 1 − lipWidth`, and `epilarynx` into `ring` only when `ring` was absent), fills every
+missing new parameter with its neutral default so loading an old project into a modified instance
+resets to neutral, clamps out-of-range articulator values to their parameter bounds, clears
+`Settings.artic`, and bumps `version` to 2. Absent, non-object or unparseable `"settings"` resets
+`Settings` to default rather than retaining the previous project's lyrics, mode or tip pin. (A v1
+project saved while in Beatbox may have stored `beat_ready` in `Settings.artic`; those values
+migrate into Play's parameters while Beatbox itself continues to use `beat_ready(body)`.)
+
+Everything else lives in two `#[persist]` fields: `Settings` (lyrics, body, mode, `tip_free`,
+voiced, the Play-mode pitch `f0`, start syllable, speech, beat, and `version`) and `window` (the
+editor's size). nih-plug restores them before `initialize`, which rebuilds `Core` from them, clears
+`Pending` and bumps the state revision. The cursor, held notes and Play's Breathe hold aren't saved.
+
+Body isn't a host parameter: changing it rebuilds the airway and ends the sung notes. Play's pitch
+(`f0`) stays in `Settings` rather than as a host parameter because MIDI notes and pitch bend
+already drive pitch in Play mode (and body switches reset `f0` to `default_f0(body)`). `lateral` has
+a Play encoder in the Tongue tab; `labiodental` is host-parameter-only because Play's Mouth tab is
+full (4 encoders) and a seventh tab wraps at `LAYOUT_MIN`. `dorsum` stays out because it only
+hollows the blade for beatbox velaric-ingressive clicks (velar `/x/` uses `tongue_x`/`tongue_y`).
 
 ## The bridge
 
@@ -230,10 +395,14 @@ Rust to page, `fetch` over the custom protocol:
 - `/state`, JSON: the whole snapshot of `Settings`, parameters and syllables.
 
 **A restore is a boundary.** Every command carries the revision the page last adopted, and Rust drops
-one from before a restore (except the end of a gesture, which must still close). The page sends edits
-at once instead of coalescing them per frame, so none can wait out a restore. A short transaction lock,
-never on the audio thread, keeps a command's settings and its `Pending` change together against
-`initialize`.
+one from before a restore (except the end of a gesture, which must still close). Active drags on the
+page check the revision and cancel on a restore, and `Bridge` closes any pre-restore open gestures
+when the revision changes. (Known upstream nih-plug limit: events already pushed into nih-plug's
+internal `output_parameter_events` queue before a host calls `state.load` without first running
+`process` or `params.flush` still drain on the next flush, which can overwrite the restored value
+and, for a tip parameter, re-pin `tip_free`.) The page sends edits at once instead of coalescing
+them per frame, so none can wait out a restore. A short transaction lock, never on the audio thread,
+keeps a command's settings and its `Pending` change together against `initialize`.
 
 **One owner for each value.** `mount()` awaits a `/state` snapshot and fills the stores before the
 first render, and in plugin mode `start()` sends nothing: replaying browser defaults would overwrite
@@ -317,11 +486,13 @@ goes back to the first size.
 Each note says the next line, as a note in Sing sings the next syllable. A line is what's between
 line breaks, and punctuation inside one makes phrases with pauses, as on the website.
 
-- **Lines are planned on the main thread**, when the text, the IPA toggle, the rate or the body
-  changes, and at `initialize`: `to_phrases` (or the IPA tokenizer) then `plan_phrases`, for
-  `default_f0(body)`. The audio thread gets a `Vec<Vec<Gesture>>` through `Pending`, and hands the old
-  one back through a `retired` slot. A note only calls `Engine::schedule`, which copies into reserved
-  buffers, so it allocates nothing. A line is cut at `MAX_SCHEDULE` (4000) gestures, about a minute.
+- **Lines are planned on the main thread** at `initialize` and when the text, IPA toggle, English voice,
+  rate or body changes. The default voice and IPA use `plan_phrases`. The California voice returns
+  the pronunciation and score from `california::read`. Both use `default_f0(body)`. Switching
+  voices keeps the line cursor. Older projects open on CHIMERA. The audio thread gets a
+  `Vec<Vec<Gesture>>` through `Pending` and hands the old one back through a `retired` slot.
+  A note only calls `Engine::schedule`, which copies into reserved buffers, so it allocates
+  nothing. A line is cut at `MAX_SCHEDULE` (4000) gestures. For longer passages, use line breaks.
 - **The key transposes, like a sampler.** C4 (60) speaks at the body's natural pitch; each semitone
   moves the whole contour through `HumanVoice::bend`, on top of the pitch wheel. A plan isn't rebuilt
   per note. Velocity does nothing here.
@@ -427,20 +598,23 @@ gain. The default pattern peaked at +5 dBFS, and a host's bounce at 0 dB Gain cl
 a peak limiter at -1 dBFS (instant attack, 50 ms release). It changes nothing that stays under that,
 except the 50 ms or so after a peak it turned down, while it lets go.
 
-**State.** `Settings` gains `speech { text, ipa, rate, startLine }` and `beat { steps, bpm, swing,
-preset, mic, follow }`, each with defaults, so older projects load. `playing` isn't saved. Entering
-Beatbox sets the ready posture as the website does. Rust does that as part of the mode command, under
-one transaction and in one `Pending` edit, so neither a held note nor a restore can separate them.
+**State.** `Settings` gains `speech { text, ipa, california, rate, startLine }` and `beat { steps, bpm, swing,
+preset, mic, follow }`, each with defaults, so older projects load. `playing` isn't saved. In
+Beatbox `Core::apply_artic` applies `beat_ready(body)` on the audio thread as part of the mode
+(and body) change, without overwriting Play's host parameters or `Settings.artic`.
 
 ## Releases
 
-A tag `plugin-v<version>` (the version in `Cargo.toml`; `release.ts` refuses another) makes CI build,
-sign, notarise and test on each system as on any push. Only when both jobs pass does the `release` job
-(`publish.sh`) make a GitHub release, from the archives the jobs uploaded:
+A tag `plugin-v<version>` (the version in `Cargo.toml`; `release.ts` refuses another) makes CI build
+and test on each system as on any push, and sign and notarise on macOS. Only when all three jobs pass
+does the `release` job (`publish.sh`) make a GitHub release, from the archives the jobs uploaded:
 
 - `CHIMERA-macos.zip` (`macos/release.sh`, which on a tag also requires the Developer ID signature
   and Apple's ticket on every bundle): a `CHIMERA` folder with the three bundles and
   `How to install.txt`.
+- `CHIMERA-windows.zip` (`windows/build.sh --package`): a `CHIMERA` folder with the CLAP, the VST3
+  bundle, the licences, `How to install.txt`, and `Install CHIMERA.cmd` and `Uninstall CHIMERA.cmd`,
+  which run `install.ps1`. Not signed.
 - `CHIMERA-linux.tar.gz` (`linux/build.sh --package`): a `CHIMERA` folder with the CLAP (one `.so`),
   the VST3 bundle, the licences and `How to install.txt`.
 - `SHA256SUMS`.
@@ -455,7 +629,13 @@ served from `public/`) reads the latest manifest (with JavaScript for Automation
 on Linux), checks the archive's SHA-256 and, on macOS, every bundle's signature before copying any,
 and installs into `~/Library/Audio/Plug-Ins` or `~/.clap` and `~/.vst3`, so it needs no password.
 `curl` doesn't quarantine what it downloads; the bundles are notarised for a browser's download.
-`install-test.sh` runs it on CI on both systems, against each build's own archive served as `file://`.
+`install-test.sh` runs it on CI on macOS and Linux, against each build's own archive served as `file://`.
+
+On Windows the zip's installer copies into Common Files\CLAP and Common Files\VST3, where every
+Windows DAW looks, after asking for an administrator once; per-user folders would need none, but not
+every DAW scans them. A plugin it can't replace, because a DAW has it loaded, stays as it was.
+`windows/ci.sh` runs it from the zip, over itself and with the VST3's DLL held open, and the host test
+plays what it installed.
 
 The Linux build is made on Ubuntu 22.04, so it needs glibc 2.35 at most: built on a newer system, the
 VST3 SDK's C++ calls glibc 2.38's `__isoc23_sscanf`, which Ubuntu 22.04 and Debian 12 lack. `linux/ci.sh`
@@ -463,7 +643,7 @@ fails a build that needs a newer glibc than the 2.35 the release promises. When 
 22.04 runners, the build moves to the oldest one left and the promise with it.
 
 To release: bump `version` in `Cargo.toml` if it has shipped, merge, then tag `main` and push the tag.
-If either system's job fails, nothing is released: fix it, delete the tag, and tag again.
+If any system's job fails, nothing is released: fix it, delete the tag, and tag again.
 
 ## Updating
 
@@ -536,10 +716,6 @@ if a dependency has no licence, or only a GPL one.
 
 ## Later
 
-- **Idle sleep.** An idle voice costs as much as a singing one (29 % of a core at 44.1 kHz). Sleeping
-  is cheap to write, but a sleeping voice freezes glottal phase, vibrato and noise, so the decision
-  must not depend on the window being open or on wall-clock time, and the display needs a clock that
-  keeps moving. FL Studio's Smart Disable covers much of this meanwhile.
 - **Lookahead in Sing.** A vowel should land on the beat with its consonants ahead of it. Beatbox's
   reported latency shows how; live playing wouldn't want it, so in Sing it would be a toggle.
 - The editor inside the DAW's window on Linux (see "Linux").
@@ -549,4 +725,5 @@ if a dependency has no licence, or only a GPL one.
 - A full DSP reset (see Determinism).
 - A notice in the plugin when a new version exists, and a `.pkg` installer (needs a Developer ID
   Installer certificate). Releases, `install.sh` and signing are done on macOS.
+- Code signing on Windows.
 - One `Singer` for the browser too, replacing the TypeScript controller.

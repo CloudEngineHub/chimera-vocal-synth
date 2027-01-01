@@ -25,12 +25,12 @@
 //! falls, which the nuclear accent already gives.
 
 use super::durations::inherent_ms;
-use super::english::{Phrase, is_phrase_punct, split_keeping};
+use super::english::{is_phrase_punct, split_keeping};
 use super::inventory::phoneme;
 use super::mandarin::MandarinLexicon;
 use super::syllables::{FrontEnd, Lang, lyrics_in};
 use crate::anatomy::human::BodyMix;
-use super::{Intonation, Segment, Syllable};
+use super::{Intonation, Phrase, Segment, Syllable};
 
 /// A doubled consonant lasts this many times its single inherent duration.
 const GEMINATE: f64 = 1.6;
@@ -111,18 +111,16 @@ fn is_letter(c: char) -> bool {
     c.is_ascii_alphabetic() || "çğıöşüâîûÇĞİÖŞÜÂÎÛ".contains(c)
 }
 
-/// Whether the consonant letters `w[i..j]` are fronted: by the vowel right after them, else by
-/// the nearest vowel before them, else by the first vowel after them (a word-initial cluster).
-fn front_context(w: &[char], i: usize, j: usize) -> bool {
-    if let Some(&n) = w.get(j)
-        && is_vowel_letter(n)
-    {
-        return fronts_before(n);
+/// Whether consonant letters are fronted: by the letter right after them (`next`) if it is a vowel,
+/// else by the nearest vowel before them, else by the word's first vowel (a word-initial cluster).
+/// The caller carries the two vowels along: looking for them from every consonant took a word of n
+/// consonants n² steps.
+fn front_context(next: Option<char>, before: Option<char>, first: Option<char>) -> bool {
+    match (next.filter(|n| is_vowel_letter(*n)), before) {
+        (Some(n), _) => fronts_before(n),
+        (None, Some(p)) => is_front(p),
+        (None, None) => first.is_some_and(fronts_before),
     }
-    if let Some(&p) = w[..i].iter().rev().find(|c| is_vowel_letter(**c)) {
-        return is_front(p);
-    }
-    w[j.min(w.len())..].iter().find(|c| is_vowel_letter(**c)).is_some_and(|&n| fronts_before(n))
 }
 
 /// One sound of a word: the vowel's syllable (its vowel letter's ordinal), a duration for a long
@@ -138,12 +136,15 @@ struct Phone {
 
 fn letters_to_phones(w: &[char]) -> Vec<Phone> {
     let mut out = Vec::with_capacity(w.len() + 2);
+    let first = w.iter().copied().find(|c| is_vowel_letter(*c));
+    let mut before = None;
     let mut nv = 0usize;
     let mut i = 0;
     while i < w.len() {
         let c = w[i];
         if is_vowel_letter(c) {
             out.push(Phone { ipa: vowel_ipa(c), syllable: Some(nv), dur: None, long: false, letter: i });
+            before = Some(c);
             nv += 1;
             i += 1;
             continue;
@@ -168,7 +169,7 @@ fn letters_to_phones(w: &[char]) -> Vec<Phone> {
         let single = consonant_ipa(c, false).len() == 1;
         let long = single && w.get(i + 1) == Some(&c);
         let j = if long { i + 2 } else { i + 1 };
-        let sounds = consonant_ipa(c, front_context(w, i, j));
+        let sounds = consonant_ipa(c, front_context(w.get(j).copied(), before, first));
         if long {
             // the inherent duration the planner would give it (Klatt's table, else the inventory's)
             let single = inherent_ms(sounds[0]).map(|(inh, _)| inh / 1000.0).or_else(|| phoneme(sounds[0], BodyMix::MALE).map(|d| d.dur)).unwrap_or(0.08);
@@ -248,10 +249,10 @@ const AORIST_TAILS: &[&str] = &["", "sın", "sin", "sınız", "siniz", "lar", "l
 /// Where the leftmost pre-stressing suffix starts (a letter index), if any.
 fn pre_stressing(w: &[char]) -> Option<usize> {
     let n = w.len();
-    let has_vowel_before = |p: usize| w[..p].iter().any(|c| is_vowel_letter(*c));
+    let first_vowel = w.iter().position(|c| is_vowel_letter(*c));
     let mut best: Option<usize> = None;
     let mut take = |p: usize| {
-        if has_vowel_before(p) && best.is_none_or(|b| p < b) {
+        if first_vowel.is_some_and(|v| v < p) && best.is_none_or(|b| p < b) {
             best = Some(p);
         }
     };
@@ -262,8 +263,7 @@ fn pre_stressing(w: &[char]) -> Option<usize> {
         }
         // the negative -mA: "gelmiyor", "gelmedi", "gelmemiş", "gelmeyecek", "gelmemek", "gelmez"
         if w[p] == 'm' {
-            let tail: String = w[p..].iter().collect();
-            let aorist = (at(w, p, "maz") || at(w, p, "mez")) && AORIST_TAILS.contains(&&tail[3..]);
+            let aorist = (at(w, p, "maz") || at(w, p, "mez")) && AORIST_TAILS.iter().any(|t| w[p + 3..].iter().copied().eq(t.chars()));
             if at(w, p, "mIyor") || at(w, p, "mAdI") || at(w, p, "mAmIş") || at(w, p, "mAyAcAK") || at(w, p, "mAmAk") || aorist {
                 take(p);
             }
@@ -407,8 +407,12 @@ fn sung_syllables(typed: &str, phrase_initial: bool) -> Vec<Syllable> {
         })
         .collect();
     let mut voiced = vec![false; out.len()];
+    // the phones are in letter order, so their syllable only moves forward
+    let mut k = 0;
     for ph in &p.phones {
-        let k = starts.iter().rposition(|&a| a <= ph.letter).unwrap_or(0);
+        while starts.get(k + 1).is_some_and(|&a| a <= ph.letter) {
+            k += 1;
+        }
         // a note sets its own lengths
         let seg = Segment { dur: None, length: None, ..p.segment(ph) };
         if ph.syllable.is_some() {
@@ -472,15 +476,7 @@ pub fn to_phrases(text: &str) -> Vec<Phrase> {
     let mut phrases = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut flush = |delim: &str, words: &mut Vec<String>| {
-        let mut segs: Vec<Segment> = Vec::new();
-        let mut said: Vec<String> = Vec::new();
-        for w in words.drain(..) {
-            let mut ws = word(&w, said.is_empty());
-            let Some(last) = ws.last_mut() else { continue };
-            last.word_end = Some(true);
-            segs.append(&mut ws);
-            said.push(w.chars().filter(|c| *c == '\'' || is_letter(*c)).map(tr_lower).collect());
-        }
+        let (segs, said) = said(&std::mem::take(words));
         if segs.is_empty() {
             return;
         }
@@ -497,11 +493,36 @@ pub fn to_phrases(text: &str) -> Vec<Phrase> {
         if !part.is_empty() && part.chars().all(is_phrase_punct) {
             flush(&part, &mut words);
         } else {
-            words.extend(part.split(|c: char| !(is_letter(c) || c == '\'')).map(|w| w.trim_matches('\'')).filter(|w| w.chars().any(is_letter)).map(str::to_string));
+            words.extend(words_in(&part));
         }
     }
     flush("", &mut words);
     phrases
+}
+
+/// A stretch of text's words (letters and apostrophes).
+fn words_in(text: &str) -> Vec<String> {
+    text.split(|c: char| !(is_letter(c) || c == '\'')).map(|w| w.trim_matches('\'')).filter(|w| w.chars().any(is_letter)).map(str::to_string).collect()
+}
+
+/// Words → their segments, each ending at a word end, and the words said (lower case).
+fn said(words: &[String]) -> (Vec<Segment>, Vec<String>) {
+    let mut segs: Vec<Segment> = Vec::new();
+    let mut said: Vec<String> = Vec::new();
+    for w in words {
+        let mut ws = word(w, said.is_empty());
+        let Some(last) = ws.last_mut() else { continue };
+        last.word_end = Some(true);
+        segs.append(&mut ws);
+        said.push(w.chars().filter(|c| *c == '\'' || is_letter(*c)).map(tr_lower).collect());
+    }
+    (segs, said)
+}
+
+/// A stretch of text inside another script's phrase (Latin words in a Mandarin line), read as
+/// `to_phrases` reads Turkish (numbers said as words): its segments and the words said.
+pub fn speak_words(text: &str) -> (Vec<Segment>, Vec<String>) {
+    said(&words_in(&expand_numbers(&text.replace('’', "'"))))
 }
 
 // ---------------------------------------------------------------- numbers

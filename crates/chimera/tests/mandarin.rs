@@ -83,7 +83,7 @@ fn pinyin_with_tones_is_mandarin_and_without_is_english() {
     let text: Vec<&str> = t.iter().map(|x| x.0.as_str()).collect();
     assert_eq!(text, ["nǐ", "hǎo", "xiè", "xie", "ni3", "hao3", "de5", "Xī", "ān", "nǚ"]); // capitals kept
     let ipa: Vec<&str> = t.iter().map(|x| x.1.as_str()).collect();
-    assert_eq!(ipa, ["ni", "xaʊ̠", "ɕiɛ", "ɕiɛ", "ni", "xaʊ̠", "t˭ə", "ɕi", "ʔan", "ny"]);
+    assert_eq!(ipa, ["ni", "haʊ̠", "ɕiɛ", "ɕiɛ", "ni", "haʊ̠", "t˭ə", "ɕi", "ʔan", "ny"]);
     // the tones make it pinyin; none of them bends the pitch (a song sings its melody)
     assert!(t.iter().all(|x| x.2 == 0));
     // English: no tones, not pinyin. A word pinyin declines reads as it would without pinyin
@@ -136,7 +136,7 @@ fn erhua_merges_into_the_syllable_before() {
     assert_eq!(shown("一点儿"), "一=i 点儿=t˭iɛɻ");
     assert_eq!(shown("块儿"), "块儿=kʰu̠aɻ"); // uai → ua + ɻ (the off-glide gives way, the on-glide stays)
     assert_eq!(shown("哪儿"), "哪儿=naɻ");
-    assert_eq!(shown("一会儿"), "一=i 会儿=xweɻ");
+    assert_eq!(shown("一会儿"), "一=i 会儿=hweɻ");
     // 儿 as a word's own syllable
     assert_eq!(shown("女儿"), "女=ny 儿=ʔəɝ");
     assert_eq!(shown("儿子"), "儿=ʔəɝ 子=ts˭ɿ");
@@ -197,4 +197,39 @@ fn a_long_word_that_cant_be_split_fails_fast() {
     // and an erhua r only ends a word: xīnr is one syllable, not xi + nr
     let texts: Vec<String> = typed("xīnr").into_iter().map(|x| x.0).collect();
     assert_eq!(texts, ["xīnr"]);
+}
+
+#[test]
+fn chang_after_a_degree_word() {
+    // review of #115: 很长 read zhǎng, the default (the more frequent reading: 长大, 校长)
+    let mut l = MandarinLexicon::new();
+    l.load("长\tzhang3\n很\then3\n太\ttai4\n么\tme5\n那\tna4\n怎\tzen3\n路\tlu4\n长大\tzhang3 da4\n");
+    assert_eq!(l.read("路很长"), ["lu4", "hen3", "chang2"]);
+    assert_eq!(l.read("太长"), ["tai4", "chang2"]);
+    assert_eq!(l.read("那么长"), ["na4", "me5", "chang2"]);
+    // not after a bare 么 (怎么长: how does it grow), and a phrase still decides (很长大 is 长大)
+    assert_eq!(l.read("怎么长"), ["zen3", "me5", "zhang3"]);
+    assert_eq!(l.read("很长大"), ["hen2", "zhang3", "da4"]); // and 3-3 sandhi on 很
+    assert_eq!(l.read("长"), ["zhang3"]);
+}
+
+#[test]
+fn the_demo_song_reads_one_syllable_per_note() {
+    // 送别, the Mandarin demo song, through the lexicon the page loads: a syllable to each note (a
+    // missing reading would shift every later word onto the wrong note), 长亭 read cháng, not zhǎng
+    use chimera::phonetics::songs::DEMO_SONGS;
+    use std::io::Read;
+    let path = format!("{}/../../public/data/mandarin.txt.gz", env!("CARGO_MANIFEST_DIR"));
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(&std::fs::read(&path).unwrap()[..]).read_to_string(&mut text).unwrap();
+    let mut l = MandarinLexicon::new();
+    l.load(&text);
+    let song = DEMO_SONGS.iter().find(|s| s.name == "送别").expect("the Mandarin demo song");
+    let s = read_lyrics(song.lyrics, &[&Mandarin(&l)]);
+    assert_eq!(s.len(), song.notes.len());
+    assert_eq!(s.iter().filter(|x| x.melisma == Some(true)).count(), 12);
+    let sung: Vec<String> = s.iter().filter(|x| x.melisma != Some(true)).map(ipa).collect();
+    assert_eq!(sung[0], "tʂʰɑŋ");
+    let at = |c: &str| ipa(s.iter().find(|x| x.text == c).unwrap());
+    assert_eq!((at("涯"), at("角"), at("落")), ("ia".into(), "tɕ˭iaʊ̠".into(), "lu̠ɔ".into()));
 }

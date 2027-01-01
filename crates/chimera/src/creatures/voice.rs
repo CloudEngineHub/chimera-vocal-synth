@@ -146,7 +146,8 @@ impl CreatureVoice {
     /// A voice at output rate `fs_out`. `initial` sets parameters by index (a later entry for the
     /// same index wins; non-finite values are ignored, as missing keys were in TS).
     pub fn new(def: &'static CreatureDef, fs_out: f64, initial: &[(usize, f64)]) -> Self {
-        let m = js_max(1.0, js_round(def.oversample as f64 * if fs_out > 60000.0 { 0.5 } else { 1.0 })) as usize;
+        let m = js_max(1.0, js_round(def.oversample as f64 * if fs_out > 60000.0 { 0.5 } else { 1.0 }));
+        let m = def.min_rate.map_or(m, |r| js_max(m, (r / fs_out).ceil())) as usize;
         let fs = fs_out * m as f64;
         let sim = def.create(fs);
         let ctrl_every = 64 * m;
@@ -345,6 +346,13 @@ impl CreatureVoice {
             let cur = self.value[i];
             let tgt = self.target[i];
             self.value[i] = if p.log == Some(true) && cur > 0.0 && tgt > 0.0 { cur * pow(tgt / cur, a) } else { cur + (tgt - cur) * a };
+            // a dial on its way back to zero never arrives: it ends a denormal, computed with at
+            // every control step from then on (the elephant's `mode` after a trumpet). Only a
+            // dial whose target is zero: one sent to a value just above it must still get there.
+            // What a creature smooths for itself it zeroes in its own `flush_tiny`.
+            if tgt == 0.0 {
+                tiny(&mut self.value[i]);
+            }
         }
         let goal = js_max(self.gate_target, self.call_gate);
         let gt = self.def.gate_times.unwrap_or(DEFAULT_GATE_TIMES);
@@ -439,7 +447,7 @@ impl CreatureVoice {
             let mean = &mut self.mean_acc[ti];
             if let Some(net) = self.sim.net() {
                 for k in 0..t.n {
-                    o.areas.push(net.area[t.first + k] as f32);
+                    o.areas.push(net.area()[t.first + k] as f32);
                     let m = mean[k] / c;
                     o.rms.push(sqrt(js_max(0.0, acc[k] / c - m * m)) as f32);
                 }

@@ -10,12 +10,14 @@ export interface CreatureVisual {
   /** airway centrelines per tube name (tube nodes are distributed along the path); inView: false
    *  keeps the label out of the cross-section (it still names the tube's lane) */
   tubes: { tube: string; path: [number, number][]; label?: string; inView?: boolean }[];
+  /** Sound paths through tissue, lit by a source envelope instead of a tube's pressure nodes. */
+  paths?: { key: string; path: [number, number][] }[];
   /** how much wider than life to draw the airway (narrow tubes stay legible) */
   tubeScale?: number;
   /** drawing extents */
   view: { x0: number; x1: number; y0: number; y1: number };
   /** sound sources to draw, keyed into the creature's source state */
-  sources?: { key: string; at: [number, number]; label: string }[];
+  sources?: { key: string; at: [number, number]; label: string; labelAt?: [number, number] }[];
 }
 
 export const CREATURE_VISUALS: Record<string, CreatureVisual> = {
@@ -69,5 +71,48 @@ export const CREATURE_VISUALS: Record<string, CreatureVisual> = {
     ],
     tubeScale: 3,
     sources: [{ key: "glottis", at: [95, 38], label: "Vocal folds" }, { key: "lips", at: [136, 70], label: "Trunk valve" }],
+  },
+  "cat": {
+    view: { x0: -32, x1: 32, y0: -18, y1: 22 },
+    silhouette: [[-20, 2], [-24, 6], [-27, 12], [-28, 17], [-26.5, 17.5], [-25.5, 12], [-22.5, 7], [-19, 5], [-10, 6.5], [2, 7], [10, 7.5], [14, 9.5], [15, 14], [16.5, 16.5], [19, 13], [22, 13.2], [24, 16.5], [25, 12], [27.5, 9.5], [29.5, 7], [29, 5.8], [27, 5], [24, 3.8], [20, 3], [18, 0], [17.5, -14], [15, -14], [14, -4], [4, -3], [-8, -3], [-10, -6], [-12, -14], [-14.5, -14], [-15, -4], [-18, -1]],
+    parts: [{ shade: 0.15, pts: [[24.4, 9.6], [25.2, 10.3], [26, 9.6], [25.2, 8.9]] }],
+    tubes: [
+      { tube: "trachea", path: [[11, 3.5], [16, 4.5], [21, 5.5]], label: "Trachea" },
+      { tube: "pharynx", path: [[21, 5.5], [22.4, 6.9], [23.5, 7.4]], label: "Pharynx" },
+      { tube: "oral", path: [[23.5, 7.4], [26.2, 7.1], [29, 6.4]], label: "Mouth" },
+    ],
+    tubeScale: 1.5,
+    sources: [{ key: "glottis", at: [21, 5.5], label: "Larynx" }],
+  },
+  "spermwhale": {
+    // Flukes to forehead spans the whole view, so the scale can follow the body length dial.
+    view: { x0: 0, x1: 1400, y0: -245, y1: 245 },
+    silhouette: [
+      [53, 92], [23, 134], [0, 211], [72, 185], [125, 142], [146, 117],
+      [216, 94], [262, 91], [279, 98], [295, 90], [319, 98], [340, 90],
+      [371, 103], [395, 98], [439, 132], [478, 134], [556, 114],
+      [700, 118], [855, 125], [1010, 124], [1190, 136], [1315, 134],
+      [1350, 137], [1384, 111], [1398, 56], [1400, -12], [1390, -48],
+      [1363, -62], [1327, -66], [1314, -80], [1230, -94], [1070, -116],
+      [884, -141], [722, -145], [544, -122], [401, -80], [264, -17],
+      [174, 39], [135, 50], [85, 34], [16, 32], [43, 67],
+    ],
+    parts: [
+      // Flipper, eye and the long, narrow lower jaw.
+      { shade: 0.7, pts: [[848, -90], [801, -141], [700, -193], [643, -190], [706, -148], [785, -86]] },
+      { shade: 0.8, pts: [[934, -59], [946, -49], [963, -56], [948, -65]] },
+      { shade: 0.55, pts: [[975, -74], [1122, -72], [1327, -66], [1180, -82], [1061, -84]] },
+      // Spermaceti organ above, junk below, air sacs at the two ends.
+      { shade: 0.7, pts: [[963, 33], [1014, 79], [1150, 104], [1278, 98], [1333, 71], [1280, 41], [1118, 28], [1000, 15]] },
+      { shade: 0.7, pts: [[986, 9], [1190, 19], [1334, 22], [1380, -7], [1350, -41], [1200, -50], [1060, -32]] },
+      { shade: 0.65, pts: [[990, 91], [953, 32], [989, -21], [930, 12], [932, 58]] },
+      { shade: 0.65, pts: [[1320, 110], [1357, 78], [1342, 32], [1330, 72]] },
+    ],
+    tubes: [],
+    paths: [
+      { key: "lips", path: [[1328, 70], [1190, 69], [1055, 53], [957, 29]] },
+      { key: "junk", path: [[957, 29], [1060, -5], [1200, -14], [1398, -11]] },
+    ],
+    sources: [{ key: "lips", at: [1328, 70], label: "Phonic lips", labelAt: [1260, 165] }],
   },
 };

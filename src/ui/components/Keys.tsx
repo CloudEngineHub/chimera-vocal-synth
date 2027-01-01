@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store.ts";
 import { midiSupported } from "../midi.ts";
-import { nearestBody, type BodyMix } from "../body.ts";
+import { registerOf } from "../body.ts";
 import { Chip } from "./Screen.tsx";
+import { hostOwnsLetters } from "../hostKeys.ts";
 
 /** Computer-keyboard layout: two rows like a piano (A W S E D F T G Y H U J K O L P ;). */
 const KEYMAP: Record<string, number> = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15, ";": 16 };
 const BASES: Record<string, number> = { male: 48, female: 57, child: 60 };
-/** the lowest key, from the nearest preset body (so the keys stay on whole octaves of C/A) */
-const BASE = (b: BodyMix) => BASES[nearestBody(b)];
+/** letters play no notes here, but Z and X still move the on-screen keys (the page never held those back) */
+const hostOwnsKeys = () => hostOwnsLetters(document.documentElement.classList, navigator.platform);
 
 export function Keys() {
   const body = useStore((s) => s.body);
+  const register = useStore((s) => s.register);
   const held = useStore((s) => s.heldNotes);
   const noteOn = useStore((s) => s.noteOn);
   const noteOff = useStore((s) => s.noteOff);
@@ -19,7 +21,8 @@ export function Keys() {
   // the key handler reads the ref (it is set up once); the state redraws the keys on Z and X
   const octave = useRef(0);
   const [shownOctave, setShownOctave] = useState(0);
-  const base = BASE(body) + shownOctave * 12;
+  // the lowest key, from the register (so the keys stay on whole octaves of C/A)
+  const base = BASES[registerOf(body, register)] + shownOctave * 12;
   /**
    * on-screen key held by a pointer → the note it played, released when that pointer lifts
    * anywhere: Z, X or a body change can redraw the keys under a held finger and drop its button
@@ -29,6 +32,7 @@ export function Keys() {
   useEffect(() => {
     /** pressed key → the note it played (released as that note, whatever the body or octave now) */
     const down = new Map<string, number>();
+    const hostKeys = hostOwnsKeys();
     const onDown = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement;
@@ -41,8 +45,9 @@ export function Keys() {
         octave.current = Math.max(-2, Math.min(2, octave.current + (k === "z" ? -1 : 1)));
         setShownOctave(octave.current);
       }
-      if (!(k in KEYMAP) || down.has(k)) return;
-      const midi = BASE(useStore.getState().body) + octave.current * 12 + KEYMAP[k];
+      if (hostKeys || !(k in KEYMAP) || down.has(k)) return;
+      const { body, register } = useStore.getState();
+      const midi = BASES[registerOf(body, register)] + octave.current * 12 + KEYMAP[k];
       down.set(k, midi);
       void start();
       noteOn(midi);
@@ -90,7 +95,7 @@ export function Keys() {
   };
   return (
     <div className="keys-row">
-      <div className="keys" data-layout="layered" aria-label="Keyboard. Computer keys A to semicolon play notes; Z and X change octave.">
+      <div className="keys" data-layout="layered" aria-label={hostOwnsKeys() ? "Keyboard. Z and X change octave." : "Keyboard. Computer keys A to semicolon play notes; Z and X change octave."}>
         <div className="white-row">
           {whites.map((m) => (
             <button key={m} className={`key white${held.includes(m) ? " down" : ""}`} onPointerDown={press(m)} aria-label={`Note ${m}`} />
