@@ -9,7 +9,7 @@
 import { DEMO_SONGS, type Lang } from "../wasm/engine.ts";
 
 /**
- * The language a demo song is in: one of the Latin-script languages EN/TR/ES/FI chooses between, or a
+ * The language a demo song is in: one of the Latin-script languages the language chips choose between, or a
  * script with a front end of its own.
  */
 export type SongLang = Lang | "zh" | "ja" | "ko" | "ru";

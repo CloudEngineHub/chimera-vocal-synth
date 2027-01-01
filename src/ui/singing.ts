@@ -90,7 +90,7 @@ function kept(): { lyrics: string; lang: Lang; own: OwnWords | null; dialect: Di
     const own = k.own as Partial<OwnWords> | null | undefined;
     return {
       lyrics: typeof k.lyrics === "string" ? k.lyrics : d.lyrics,
-      lang: isLatin(k.lang as Lang) ? (k.lang as Lang) : d.lang,
+      lang: typeof k.lang === "string" && isLatin(k.lang as Lang) ? (k.lang as Lang) : d.lang,
       own: typeof own?.lyrics === "string" && typeof own.lang === "string" && Object.hasOwn(DEFAULT_LYRICS_OF, own.lang) ? { lyrics: own.lyrics, lang: own.lang } : null,
       dialect: k.dialect === "rioplatense" || k.dialect === "castellano" ? k.dialect : d.dialect,
       tune: TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune,
@@ -440,7 +440,7 @@ export async function playTune(id: string, body: BodyMix, ready?: () => Promise<
   stopSinging();
   const token = demoToken;
   await ready?.();
-  // Turkish and Polish read by rule: no English dictionary to wait for
+  // the other languages read by rule: no English dictionary to wait for
   if (useSing.getState().lang === "en")
     try {
       await g2p.load();

@@ -187,7 +187,7 @@ const D_PREFIXES: &[&str] = &["od", "nad", "ponad", "pod", "przed"];
 const BEFORE_PREFIX: &[&str] = &["", "nie", "naj"];
 /// Stems in zi a prefix in d meets ("pod-ziemny", "przed-zimie"). Any other d and zi is dzi, a
 /// stem's own sound after a prefix without the d ("po-dział", "na-dzieja", "prze-dzierać").
-const ZI_STEMS: &[&str] = &["ziem", "zimi", "zimo", "ziębi"];
+const ZI_STEMS: &[&str] = &["ziem", "zim", "zięb"];
 /// Stems in dz that look like a prefix in d and z ("po-dzwonić").
 const DZ_STEMS: &[&str] = &["zwon", "zwan"];
 
@@ -257,8 +257,9 @@ fn letters_to_phones(w: &[char]) -> Vec<Phone> {
             i += 1;
             continue;
         }
-        // a doubled consonant letter: the second one, long
-        if w.get(i + 1) == Some(&c) {
+        // a doubled consonant letter: the second one, long. Not when the second starts a digraph:
+        // "oddział" has [d] and then [dʑ]
+        if w.get(i + 1) == Some(&c) && grapheme(w, i + 1, splits.contains(&(i + 1))).1 == 1 {
             long = true;
             i += 1;
             continue;
@@ -450,7 +451,7 @@ struct Parsed {
 }
 
 fn parse(typed: &str, before: Option<&str>) -> Parsed {
-    let kept: Vec<char> = typed.chars().filter(|c| is_letter(*c)).collect();
+    let kept: Vec<char> = normalize_nfc(typed).chars().filter(|c| is_letter(*c)).collect();
     let letters: Vec<char> = kept.iter().map(|c| lower(*c)).collect();
     let mut phones: Vec<Phone> = match before {
         Some(b) => {
@@ -530,6 +531,7 @@ fn sung_syllables(typed: &str, before: Option<&str>, cuts: &[usize]) -> Vec<Syll
     if vi.is_empty() {
         return Vec::new();
     }
+    let letter_at = |i: usize| p.typed.get(i).copied().map(lower);
     // where each syllable starts (a phone index), and a long consonant's copy closing the one before
     let mut starts = vec![0];
     let mut doubled = vec![None; vi.len()];
@@ -545,6 +547,9 @@ fn sung_syllables(typed: &str, before: Option<&str>, cuts: &[usize]) -> Vec<Syll
         } else if let Some(g) = run.iter().position(|x| x.long) {
             doubled[k] = Some(w[0] + 1 + g);
             g
+        } else if let Some(g) = run.windows(2).position(|x| x[1].letter == x[0].letter + 1 && letter_at(x[0].letter) == letter_at(x[1].letter)) {
+            // the same letter twice, two sounds: the prefix closes its syllable ("od-dział")
+            g + 1
         } else if run.len() >= 2 && is_sonorant(run[0].ipa) {
             1
         } else {

@@ -1,11 +1,13 @@
 # Polish
 
 Speak and Sing in the web app read Polish once you choose it: **PL**, among the language chips. It is
-one setting for both tabs, kept on the device with Sing's words. The plugin has no language choice yet. Polish is written in Latin letters, so the lyrics
-router can't tell it from English by script ([language-front-ends.md](language-front-ends.md));
+one setting for both tabs, kept on the device with Sing's words. The plugin has no language choice
+yet. Polish is written in Latin letters, so the lyrics router can't tell it from English by script ([language-front-ends.md](language-front-ends.md));
 English stays the default. Hangul, Cyrillic and Han characters in the same lyrics still go to their
 own front ends, and so does toned pinyin (`ni3hao3`, `nǐhǎo`). ó is both a Polish letter and a pinyin
-tone mark, so a word spelled only with Polish letters (`pó`, `guó`) is read as Polish.
+tone mark, so a word spelled only with Polish letters (`pó`, `guó`) is read as Polish. In Speak,
+pinyin is Mandarin only in a sentence that also has Han characters or kana and no Polish word, as with
+every language but English.
 
 `crates/chimera/src/phonetics/polish.rs` reads the spelling by rule (standard, Warsaw
 pronunciation), with no dictionary, onto the existing inventory (no new sounds).
@@ -53,12 +55,12 @@ Stress exceptions:
   glide some speakers add.
 - Voicing stops at a word's edge, except for a vowelless word ("w Polsce" [fpɔlstsɛ]): "jak
   było" keeps its [k].
-- A vowelless word needs a word after it: in Sing, one at the end of a line or before a comma
+- A vowelless word needs a Polish word after it, not one in another script ("z Москвы"): in Sing, one at the end of a line or before a comma
   ("idę z") isn't sung, and of two in a row ("w z domu") only the second is said. A
   vowelless abbreviation ("PKP") is read as letters joined to the next word. A monosyllabic preposition before a pronoun (DO mnie) isn't stressed.
 - The -yka list matches stems, so "muzyka" is always music, never the genitive of "muzyk"
   (musician: muZYka). ł after a consonant isn't dropped (jabłko is [jabwkɔ], not [japkɔ]).
-- The prefix rule is a rule: before zi it knows the stems ziem-, zim- and zięb- (podziemny), and any
+- The prefix rule is a rule: before zi it knows the stems ziem-, zim- and zięb- (podziemny, podzimny), and any
   other dzi stays one sound (podział).
 - Numbers are not read out; type them as words.
 - The line font has no glyphs for ą ć ę ł ń ó ś ź ż, so the text box draws them in its fallback

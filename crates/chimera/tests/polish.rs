@@ -63,7 +63,7 @@ fn a_prefix_keeps_its_d() {
     // two sounds, [d] and [z]: not the one sound [dz]
     let phones = |t: &str| word(t).iter().map(|s| s.ipa.clone()).collect::<Vec<_>>();
     assert_eq!(phones("odznaka"), ["ɔ", "d", "z", "n", "a", "k", "a"]);
-    for (t, second) in [("nadzór", "z"), ("nieodzowny", "z"), ("przedzamcze", "z"), ("ponadzmysłowy", "z"), ("podżegać", "ʒ"), ("odżywka", "ʒ"), ("podziemny", "ʑ"), ("przedzimie", "ʑ")] {
+    for (t, second) in [("nadzór", "z"), ("nieodzowny", "z"), ("przedzamcze", "z"), ("ponadzmysłowy", "z"), ("podżegać", "ʒ"), ("odżywka", "ʒ"), ("podziemny", "ʑ"), ("przedzimie", "ʑ"), ("podzimny", "ʑ"), ("odziębły", "ʑ")] {
         let p = phones(t);
         assert!(p.windows(2).any(|x| x[0] == "d" && x[1] == second), "{t}: {p:?}");
     }
@@ -73,7 +73,16 @@ fn a_prefix_keeps_its_d() {
     }
     // and a typed hyphen can break there
     assert_eq!(sung("od-zna-ka"), ["od", "zna", "ka"]);
-    assert_eq!(lyrics_to_syllables("od-zna-ka").iter().map(parts).collect::<Vec<_>>(), [".ɔ.d", "zn.a.", "k.a."]);
+    let sounds = |t: &str| lyrics_to_syllables(t).iter().map(parts).collect::<Vec<_>>();
+    assert_eq!(sounds("od-zna-ka"), [".ɔ.d", "zn.a.", "k.a."]);
+    // before a stem's own dz it is still a [d], not the same dz on both sides; a plain double letter is
+    assert_eq!(phones("oddział"), ["ɔ", "d", "dʑ", "a", "w"]);
+    for t in ["oddział", "od-dział"] {
+        assert_eq!(sung(t), ["od", "dział"]);
+        assert_eq!(sounds(t), [".ɔ.d", "dʑ.a.w"]);
+    }
+    assert_eq!(sounds("oddzwonić"), [".ɔ.d", "dzv.ɔ.", "ɲ.i.tɕ"]);
+    assert_eq!(sounds("oddać"), [".ɔ.d", "d.a.tɕ"]);
 }
 
 #[test]
@@ -81,14 +90,18 @@ fn letters_typed_with_combining_marks_are_the_same_letters() {
     let nfd = "re\u{328}ka z\u{307}o\u{301}\u{142}w s\u{301}wie\u{328}ta pi\u{119}c\u{301}";
     assert_eq!(pl(nfd), pl("ręka żółw święta pięć"));
     assert_eq!(sung(nfd), sung("ręka żółw święta pięć"));
+    assert_eq!(w("re\u{328}ka"), w("ręka"));
 }
 
 #[test]
 fn polish_words_beside_mandarin_in_speech() {
     let (g, es, zh) = (Default::default(), SpanishG2P::new(), MandarinLexicon::new());
-    let p = speak::to_phrases("Dzień dobry, nǐ hǎo 你好", Lang::Pl, &g, &es, &zh);
-    assert_eq!(p[0].words, ["dzień", "dobry"]);
-    assert_eq!(shown(&p[0].segments), pl("Dzień dobry").replace("dˈɔbɾɨ", &shown(&word("dobry"))));
+    let p = speak::to_phrases("Dzień dobry 你好. nǐ hǎo 你好", Lang::Pl, &g, &es, &zh);
+    assert_eq!(p[0].words[..2], ["dzień", "dobry"]);
+    assert!(shown(&p[0].segments).starts_with(&pl("Dzień dobry")));
+    // a sentence of pinyin and Han is Mandarin, as with every other chip
+    let mandarin = speak::to_phrases("nǐ hǎo 你好", Lang::En, &g, &es, &zh);
+    assert_eq!(shown(&p.last().unwrap().segments), shown(&mandarin[0].segments));
     // without Mandarin, Polish's own reader, whole
     assert_eq!(speak::to_phrases("Jestem w domu.", Lang::Pl, &g, &es, &zh)[0].words, ["jestem", "w domu"]);
 }
